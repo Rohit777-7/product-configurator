@@ -93,24 +93,30 @@ export function TopBar() {
           <h1 className="brand-name">{BRAND.name}</h1>
           <p className="brand-descriptor">{BRAND.descriptor}</p>
         </div>
+        <span className="brand-sep" aria-hidden />
         <div className="brand-product" title={product.tagline}>
-          <span className="brand-product-dot" aria-hidden />
-          <span className="brand-product-name">{product.name}</span>
-          <span className="brand-product-size">{model}</span>
+          <span className="brand-product-label">
+            <span className="brand-product-dot" aria-hidden />
+            Configuring
+          </span>
+          <span className="brand-product-line">
+            <span className="brand-product-name">{product.name}</span>
+            <span className="brand-product-size">{model}</span>
+          </span>
         </div>
       </div>
 
       <ul className="topbar-highlights" aria-label="Included">
         {highlights.map((h) => (
           <li key={h}>
-            <BadgeCheck size={14} aria-hidden />
+            <BadgeCheck size={13} aria-hidden />
             {h}
           </li>
         ))}
       </ul>
 
       <div className="topbar-actions">
-        <div className="history" role="group" aria-label="History">
+        <div className="toolbar" role="toolbar" aria-label="Editing and view">
           <button type="button" className="icon-btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
             <Undo2 size={17} />
           </button>
@@ -127,9 +133,10 @@ export function TopBar() {
           >
             <RotateCcw size={16} />
           </button>
+          <span className="history-sep" aria-hidden />
+          <FullscreenToggle />
+          <ThemeToggle />
         </div>
-        <FullscreenToggle />
-        <ThemeToggle />
         <ShareButton />
       </div>
     </header>
