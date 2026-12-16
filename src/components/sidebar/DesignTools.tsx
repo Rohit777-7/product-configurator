@@ -14,6 +14,7 @@ import { useRef, useState } from 'react';
 import { ACCEPTED_IMAGE_TYPES, fileToAsset } from '../../core/assets';
 import { useConfigurator } from '../../core/store';
 import type { DesignElement, ImageElement, TextElement } from '../../core/types';
+import { useUi } from '../../ui/uiStore';
 import { ColorPicker, Field } from '../ui/controls';
 
 function TextInspector({ el }: { el: TextElement }) {
@@ -132,6 +133,8 @@ export function DesignTools() {
   const addImage = useConfigurator((s) => s.addImage);
   const selectElement = useConfigurator((s) => s.selectElement);
   const copyPanelDesignTo = useConfigurator((s) => s.copyPanelDesignTo);
+  const colorScope = useUi((s) => s.colorScope);
+  const setColorScope = useUi((s) => s.setColorScope);
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -156,9 +159,44 @@ export function DesignTools() {
 
   return (
     <div className="design-tools">
-      <Field label="Background colour">
-        <ColorPicker label="background colour" value={design.background} palette={product.palette} onChange={setBackground} />
-      </Field>
+      <div className="field">
+        <div className="field-head">
+          <span className="field-label">Background colour</span>
+          <div className="scope-switch" role="radiogroup" aria-label="Apply colour to">
+            {(
+              [
+                ['panel', 'This panel'],
+                ['group', `All ${groupLabel}`],
+                ['all', 'Whole tent'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={colorScope === id}
+                className={colorScope === id ? 'active' : ''}
+                onClick={() => setColorScope(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <ColorPicker
+          label="background colour"
+          value={design.background}
+          palette={product.palette}
+          onChange={(c) => setBackground(c, colorScope)}
+        />
+        {colorScope !== 'panel' && (
+          <p className="scope-hint">
+            {colorScope === 'all'
+              ? `Applies to all ${product.panels.length} panels`
+              : `Applies to all ${product.panels.filter((p) => p.group === panel.group).length} ${groupLabel} panels`}
+          </p>
+        )}
+      </div>
 
       <div className="add-tiles">
         <button type="button" className="add-tile" onClick={() => addText()}>

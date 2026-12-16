@@ -22,6 +22,9 @@ interface UiState {
   viewMode: ViewMode;
   sheetCollapsed: boolean;
   camera: { preset: CameraPreset; nonce: number };
+  /** Background colour applies to this panel, its group, or the whole product. */
+  colorScope: 'panel' | 'group' | 'all';
+  setColorScope: (scope: 'panel' | 'group' | 'all') => void;
   setStep: (step: StepId) => void;
   setViewMode: (mode: ViewMode) => void;
   setSheetCollapsed: (collapsed: boolean) => void;
@@ -33,6 +36,8 @@ export const useUi = create<UiState>()((set) => ({
   viewMode: 'split',
   sheetCollapsed: false,
   camera: { preset: 'hero', nonce: 0 },
+  colorScope: 'panel',
+  setColorScope: (colorScope) => set({ colorScope }),
   setStep: (step) => set({ step, sheetCollapsed: false }),
   setViewMode: (viewMode) => set({ viewMode }),
   setSheetCollapsed: (sheetCollapsed) => set({ sheetCollapsed }),

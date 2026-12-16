@@ -17,6 +17,8 @@ export interface Selection {
 }
 
 export type CopyTarget = 'group' | 'all';
+/** Which panels a background colour change applies to. */
+export type ColorScope = 'panel' | 'group' | 'all';
 
 export interface ConfiguratorState {
   product: ProductDefinition;
@@ -37,7 +39,7 @@ export interface ConfiguratorState {
   selectElement: (elementId: string | null) => void;
 
   // design
-  setBackground: (color: string) => void;
+  setBackground: (color: string, scope?: ColorScope) => void;
   addText: (partial?: Partial<TextElement>) => void;
   addImage: (asset: Asset) => void;
   updateElement: (elementId: string, patch: Partial<DesignElement>, opts?: { transient?: boolean }) => void;
@@ -103,8 +105,19 @@ export function createConfiguratorStore(product: ProductDefinition, initial?: Co
         })),
       selectElement: (elementId) => set((s) => ({ selection: { ...s.selection, elementId } })),
 
-      setBackground: (color) =>
-        commit(set, get, (c) => updatePanel(c, panelOf(), (p) => ({ ...p, background: color }))),
+      setBackground: (color, scope = 'panel') => {
+        const source = product.panels.find((p) => p.id === panelOf())!;
+        // One commit, so recolouring the whole tent is a single undo step.
+        commit(set, get, (c) => {
+          const panels = { ...c.panels };
+          for (const panel of product.panels) {
+            const inScope =
+              scope === 'all' || panel.id === source.id || (scope === 'group' && panel.group === source.group);
+            if (inScope) panels[panel.id] = { ...panels[panel.id], background: color };
+          }
+          return { ...c, panels };
+        });
+      },
 
       addText: (partial) => {
         const el = createTextElement(partial);

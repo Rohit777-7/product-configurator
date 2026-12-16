@@ -1163,6 +1163,47 @@ code {
   align-items: center;
   justify-content: space-between;
 }
+.field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.scope-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.scope-switch button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+}
+.scope-switch button:hover {
+  color: var(--ink);
+}
+.scope-switch button.active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-1), 0 0 0 1px var(--line);
+}
+.scope-hint {
+  margin-top: -2px;
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 550;
+}
 .field-label {
   font-size: 12px;
   font-weight: 600;

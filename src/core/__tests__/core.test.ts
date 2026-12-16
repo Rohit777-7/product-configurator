@@ -12,6 +12,7 @@ import {
   toQuoteRequest,
 } from '../configuration';
 import { uvToPanel } from '../hitTest';
+import { createConfiguratorStore } from '../store';
 import { wallLayout } from '../walls';
 import type { Configuration } from '../types';
 
@@ -267,5 +268,29 @@ describe('normalizeConfiguration starter repair', () => {
   it('leaves a correctly laid-out starter alone', () => {
     const c = createDefaultConfiguration(product);
     expect(normalizeConfiguration(product, c).panels).toEqual(c.panels);
+  });
+});
+
+describe('setBackground scopes', () => {
+  const bg = (store: ReturnType<typeof createConfiguratorStore>) =>
+    Object.fromEntries(Object.entries(store.getState().config.panels).map(([id, p]) => [id, p.background]));
+
+  it('recolours one panel, its group, or the whole tent in a single undo step', () => {
+    const store = createConfiguratorStore(product);
+    store.getState().selectPanel('roof-front');
+    const before = bg(store);
+
+    store.getState().setBackground('#ff0000');
+    expect(bg(store)['roof-front']).toBe('#ff0000');
+    expect(bg(store)['roof-back']).toBe(before['roof-back']);
+
+    store.getState().setBackground('#00ff00', 'group');
+    for (const p of product.panels) expect(bg(store)[p.id]).toBe(p.group === 'roof' ? '#00ff00' : before[p.id]);
+
+    store.getState().setBackground('#0000ff', 'all');
+    for (const p of product.panels) expect(bg(store)[p.id]).toBe('#0000ff');
+
+    store.getState().undo();
+    for (const p of product.panels) expect(bg(store)[p.id]).toBe(p.group === 'roof' ? '#00ff00' : before[p.id]);
   });
 });
