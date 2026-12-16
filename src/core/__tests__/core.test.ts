@@ -242,3 +242,30 @@ describe('refitDesigns', () => {
     expect(out.x - out.width / 2).toBeGreaterThanOrEqual(0.04 - 1e-9);
   });
 });
+
+describe('normalizeConfiguration starter repair', () => {
+  it('re-lays out a starter lockup that was squeezed by an old size change', () => {
+    const c = createDefaultConfiguration(product); // laid out for 10' × 10'
+    const broken = { ...c, options: { ...c.options, size: '6.5x6.5' } }; // size changed, layout not refitted
+    const fixed = normalizeConfiguration(product, broken);
+    const { aspect } = getArtboard(product, fixed.options, 'valance-front');
+    const [logo, text] = fixed.panels['valance-front'].elements;
+    if (logo.type !== 'image' || text.type !== 'text') throw new Error('unexpected starter');
+    expect(logo.width * aspect).toBeCloseTo(0.64, 5);
+    expect(logo.id).toBe(c.panels['valance-front'].elements[0].id);
+  });
+
+  it('leaves edited artwork alone', () => {
+    const c = createDefaultConfiguration(product);
+    const edited = structuredClone(c);
+    const el = edited.panels['valance-front'].elements[1];
+    if (el.type === 'text') el.text = 'ACME';
+    const out = normalizeConfiguration(product, { ...edited, options: { ...c.options, size: '6.5x6.5' } });
+    expect(out.panels['valance-front']).toEqual(edited.panels['valance-front']);
+  });
+
+  it('leaves a correctly laid-out starter alone', () => {
+    const c = createDefaultConfiguration(product);
+    expect(normalizeConfiguration(product, c).panels).toEqual(c.panels);
+  });
+});

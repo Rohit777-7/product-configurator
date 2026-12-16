@@ -164,7 +164,9 @@ export function normalizeConfiguration(product: ProductDefinition, input: unknow
   const panels = { ...fallback.panels };
   for (const panel of product.panels) {
     const p = raw.panels?.[panel.id];
-    if (p && typeof p.background === 'string' && Array.isArray(p.elements)) panels[panel.id] = p;
+    if (p && typeof p.background === 'string' && Array.isArray(p.elements)) {
+      panels[panel.id] = repairStarter(product, panel, p, options);
+    }
   }
   return {
     ...fallback,
@@ -217,6 +219,62 @@ export function toPortableJson(config: Configuration): Configuration {
 }
 
 /**
+ * Half an element's width as a fraction of the panel width. Text width is
+ * estimated from its length (no canvas in core); good enough for fitting and
+ * collision checks, not for layout.
+ */
+function estimateHalfWidth(el: DesignElement, aspect: number): number {
+  if (el.type === 'image') return el.width / 2;
+  const chars = Math.max(...el.text.split('\n').map((l) => l.length));
+  return (chars * el.fontSize * (0.62 + el.letterSpacing)) / aspect / 2;
+}
+
+/**
+ * Drafts saved before designs were refitted on size changes can hold the
+ * untouched starter artwork squeezed into a different panel shape (badge
+ * running into the wordmark). When a panel still holds exactly the starter
+ * elements and two of them collide, lay them out again for the panel's
+ * current shape, keeping ids and colours. Edited artwork is never touched.
+ */
+function repairStarter(
+  product: ProductDefinition,
+  panel: PanelDefinition,
+  design: PanelDesign,
+  options: Record<string, string>,
+): PanelDesign {
+  if (!product.defaults.starter) return design;
+  const { aspect } = getArtboard(product, options, panel.id);
+  const fresh = product.defaults.starter(panel, aspect);
+  const els = design.elements;
+  const same =
+    els.length === fresh.length &&
+    els.every((el, i) => {
+      const f = fresh[i];
+      if (el.type !== f.type || el.name !== f.name) return false;
+      return el.type === 'image' ? el.assetId === (f as ImageElement).assetId : el.text === (f as TextElement).text;
+    });
+  if (!same) return design;
+  const collides = els.some((a, i) =>
+    els.some((b, j) => {
+      if (j <= i || Math.abs(a.y - b.y) > 0.25) return false;
+      return Math.abs(a.x - b.x) < estimateHalfWidth(a, aspect) + estimateHalfWidth(b, aspect);
+    }),
+  );
+  if (!collides) return design;
+  return {
+    ...design,
+    elements: els.map((el, i): DesignElement => {
+      const f = fresh[i];
+      if (el.type === 'image' && f.type === 'image') return { ...el, x: f.x, y: f.y, rotation: f.rotation, width: f.width };
+      if (el.type === 'text' && f.type === 'text') {
+        return { ...el, x: f.x, y: f.y, rotation: f.rotation, fontSize: f.fontSize, letterSpacing: f.letterSpacing };
+      }
+      return el;
+    }),
+  };
+}
+
+/**
  * Keeps designs intact when an option changes a panel's shape (canopy size
  * swaps the UV layout, so the valance can get relatively shorter or longer).
  *
@@ -253,10 +311,7 @@ export function refitDesigns(
 
     // Horizontal extent (in width fractions). Text width is estimated – this
     // only decides whether to shrink, so an approximation is enough.
-    const halfW = (el: DesignElement) =>
-      el.type === 'image'
-        ? el.width / 2
-        : (Math.max(...el.text.split('\n').map((l) => l.length)) * el.fontSize * (0.62 + el.letterSpacing)) / to / 2;
+    const halfW = (el: DesignElement) => estimateHalfWidth(el, to);
     const left = Math.min(...elements.map((el) => el.x - halfW(el)));
     const right = Math.max(...elements.map((el) => el.x + halfW(el)));
     const margin = panel.shape === 'rect' ? 0.04 : 0.12;
