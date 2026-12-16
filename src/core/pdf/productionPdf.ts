@@ -231,7 +231,7 @@ export async function generateProductionPdf(input: ProductionPdfInput): Promise<
   // ---------------------------------------------------------- data appendix
   doc.addPage();
   header('Data');
-  y = sectionTitle('Uploaded assets', 80);
+  y = sectionTitle('Artwork assets', 80);
   const assets = Object.values(config.assets);
   if (!assets.length) {
     doc.setFontSize(9);
@@ -243,7 +243,8 @@ export async function generateProductionPdf(input: ProductionPdfInput): Promise<
     if (img) {
       const th = 36;
       const tw = Math.min(90, (th * a.width) / a.height);
-      doc.addImage(a.src, 'PNG', M, y - 10, tw, th, undefined, 'FAST');
+      // The decoded image works for data URLs and hosted (CDN) assets alike.
+      doc.addImage(img, 'PNG', M, y - 10, tw, th, undefined, 'FAST');
     }
     doc.setFontSize(9);
     doc.text(`${a.name} · ${a.width}×${a.height}px · ${a.mime} · id ${a.id}`, M + 100, y + 8);

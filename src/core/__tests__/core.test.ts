@@ -185,3 +185,18 @@ describe('side walls', () => {
     expect(wallLayout(product, { 'full-wall': 3, 'half-wall': 3 })).toEqual({ back: 'full', left: 'full', right: 'full', front: 'half' });
   });
 });
+
+describe('starter artwork', () => {
+  it('opens every panel with the sample logo and brand name, inside the artboard', () => {
+    const c = createDefaultConfiguration(product);
+    expect(c.assets['sample-logo']?.mime).toBe('image/png');
+    for (const panel of product.panels) {
+      const els = c.panels[panel.id].elements;
+      expect(els.map((e) => e.type).sort()).toEqual(['image', 'text']);
+      for (const e of els) {
+        expect(e.x).toBeGreaterThan(0.1);
+        expect(e.x).toBeLessThan(0.9);
+      }
+    }
+  });
+});

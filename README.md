@@ -274,6 +274,13 @@ configuration and the renderer.
   combines a canopy roof, a valance band and a centre pole into a "T". Name, copy and mark live
   in `src/brand.ts`, and `BrandMark` renders the mark. The top bar, preloader, PDF, title and
   favicon all follow it.
+- **Sample artwork.** A new canopy opens branded rather than with placeholder text:
+  - a Tendra logo badge (`public/brand/tendra-logo.png`) over the wide-tracked name on each roof
+  - a logo + name lockup on each valance
+  It comes from the product definition (`defaults.assets` and `defaults.starter`), is
+  positioned for each panel's aspect inside the print-safe area, and is ordinary editable
+  artwork. Because it includes an image, the default quote includes the per-panel logo
+  prepress fee.
 - **Preloader** (`src/components/Preloader.tsx`), in an award-site style:
   - The wordmark rises letter by letter through masks.
   - The logo tile fills with *real* loading progress (the viewer chunk, then the GLB and

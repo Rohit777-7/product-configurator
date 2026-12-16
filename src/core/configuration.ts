@@ -103,7 +103,11 @@ export function cloneElement<T extends DesignElement>(el: T): T {
 // Configuration lifecycle
 // ---------------------------------------------------------------------------
 
-function starterDesign(panel: PanelDefinition, background: string): PanelDesign {
+function starterDesign(product: ProductDefinition, panel: PanelDefinition, background: string): PanelDesign {
+  if (product.defaults.starter) {
+    const { aspect } = getArtboard(product, product.defaults.options, panel.id);
+    return { background, elements: product.defaults.starter(panel, aspect) };
+  }
   if (panel.group === 'roof') {
     return {
       background,
@@ -120,7 +124,7 @@ export function createDefaultConfiguration(product: ProductDefinition): Configur
   const panels: Record<string, PanelDesign> = {};
   for (const panel of product.panels) {
     panels[panel.id] = {
-      ...starterDesign(panel, product.defaults.background),
+      ...starterDesign(product, panel, product.defaults.background),
       ...product.defaults.panelOverrides?.[panel.id],
     };
   }
@@ -132,7 +136,7 @@ export function createDefaultConfiguration(product: ProductDefinition): Configur
     addons: Object.fromEntries(product.addons.map((a) => [a.id, 0])),
     quantity: 1,
     panels,
-    assets: {},
+    assets: { ...product.defaults.assets },
     updatedAt: new Date().toISOString(),
   };
 }

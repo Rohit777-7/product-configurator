@@ -1,4 +1,15 @@
-import type { FabricFinish, ModelVariant, OptionValueEffect, ProductDefinition, UvPlacement } from '../../core/types';
+import { BRAND } from '../../brand';
+import { createImageElement, createTextElement } from '../../core/configuration';
+import type {
+  Asset,
+  DesignElement,
+  FabricFinish,
+  ModelVariant,
+  OptionValueEffect,
+  PanelDefinition,
+  ProductDefinition,
+  UvPlacement,
+} from '../../core/types';
 
 /**
  * 10x10 Logo Canopy Tent.
@@ -73,6 +84,51 @@ const FINISHES: Record<string, FabricFinish> = {
     envMapIntensity: 0.85, weave: 'smooth', weaveScale: 300, weaveStrength: 0.45, rim: 0.18,
   },
 };
+
+/**
+ * Sample artwork the canopy starts with: the storefront's own logo and
+ * name, so the first impression is a finished, branded tent. Customers
+ * replace it with theirs (it is ordinary, editable artwork).
+ */
+const SAMPLE_LOGO: Asset = {
+  id: 'sample-logo',
+  name: `${BRAND.name} logo (sample)`,
+  mime: 'image/png',
+  width: 512,
+  height: 512,
+  src: `${base}brand/tendra-logo.png`,
+};
+const SAMPLE_NAME = BRAND.name.toUpperCase();
+const TRACKING = 0.14;
+/** Rough advance of bold caps in em, used to centre the valance lockup. */
+const capsWidthEm = (text: string) => text.length * 0.7 + (text.length - 1) * TRACKING;
+
+function starterArtwork(panel: PanelDefinition, aspect: number): DesignElement[] {
+  if (panel.shape === 'triangle') {
+    // Badge above a wide-tracked wordmark, inside the roof's print-safe area.
+    return [
+      createImageElement(SAMPLE_LOGO.id, { name: 'Logo', width: 0.15, x: 0.5, y: 0.53 }),
+      createTextElement({ name: 'Brand name', text: SAMPLE_NAME, y: 0.785, fontSize: 0.092, letterSpacing: TRACKING }),
+    ];
+  }
+  // Valance: centred lockup – badge, gap, wordmark (all as fractions of the width).
+  const textSize = 0.42;
+  const logoW = 0.64 / aspect;
+  const gap = 0.26 / aspect;
+  const textW = (capsWidthEm(SAMPLE_NAME) * textSize) / aspect;
+  const left = 0.5 - (logoW + gap + textW) / 2;
+  return [
+    createImageElement(SAMPLE_LOGO.id, { name: 'Logo', width: logoW, x: left + logoW / 2, y: 0.5 }),
+    createTextElement({
+      name: 'Brand name',
+      text: SAMPLE_NAME,
+      x: left + logoW + gap + textW / 2,
+      y: 0.53,
+      fontSize: textSize,
+      letterSpacing: TRACKING,
+    }),
+  ];
+}
 
 const finish = (id: keyof typeof FINISHES): OptionValueEffect[] => [
   { type: 'fabricFinish', material: 'fabric_Mat', finish: FINISHES[id] },
@@ -217,5 +273,7 @@ export const canopyTent: ProductDefinition = {
   defaults: {
     options: { size: '10x10', fabric: 'polyester', frame: 'commercial', frameColor: 'silver', production: 'standard' },
     background: '#1c64f2',
+    assets: { [SAMPLE_LOGO.id]: SAMPLE_LOGO },
+    starter: starterArtwork,
   },
 };

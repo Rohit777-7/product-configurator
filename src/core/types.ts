@@ -149,6 +149,13 @@ export interface ProductDefinition {
     options: Record<string, string>;
     background: string;
     panelOverrides?: Record<string, Partial<PanelDesign>>;
+    /** Sample artwork assets (e.g. a demo logo) referenced by `starter`. */
+    assets?: Record<string, Asset>;
+    /**
+     * Starter artwork for a panel, given its artboard aspect (width / height).
+     * Falls back to "YOUR LOGO" placeholder text when omitted.
+     */
+    starter?: (panel: PanelDefinition, aspect: number) => DesignElement[];
   };
 }
 
