@@ -11,6 +11,7 @@ import {
   toQuoteRequest,
 } from '../configuration';
 import { uvToPanel } from '../hitTest';
+import { wallLayout } from '../walls';
 import type { Configuration } from '../types';
 
 const product = canopyTent;
@@ -174,5 +175,13 @@ describe('3D transition trigger', () => {
     expect(isStyleChange(a, recoloured)).toBe(true);
     expect(isStyleChange(a, background)).toBe(true);
     expect(isStyleChange(a, removed)).toBe(true);
+  });
+});
+
+describe('side walls', () => {
+  it('hangs full walls first from the back, then half walls, one per side', () => {
+    expect(wallLayout(product, {})).toEqual({});
+    expect(wallLayout(product, { 'full-wall': 1, 'half-wall': 1 })).toEqual({ back: 'full', left: 'half' });
+    expect(wallLayout(product, { 'full-wall': 3, 'half-wall': 3 })).toEqual({ back: 'full', left: 'full', right: 'full', front: 'half' });
   });
 });

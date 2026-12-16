@@ -3,9 +3,11 @@ import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { Box3, Color, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Sphere, type Object3D } from 'three';
 import { getArtboard, getModelVariant } from '../../core/configuration';
+import type { ModelVariant } from '../../core/types';
 import { elementAt, uvToPanel } from '../../core/hitTest';
 import { useConfigurator, useConfiguratorStore } from '../../core/store';
 import { FabricSurface, type TransitionUniforms } from './fabricShader';
+import { TentWalls, type FrameGeometry } from './TentWalls';
 import { useAtlasTexture } from './useAtlasTexture';
 
 interface Props {
@@ -20,6 +22,38 @@ interface PreparedModel {
   bakedFabric: CanvasImageSource | null;
   /** Procedural textile shader shared by every print-material instance. */
   fabric: FabricSurface;
+  /** Leg / eave measurements for generated parts (side walls). */
+  frame: FrameGeometry | null;
+  /** Untextured frame finish for generated rails; follows frame-colour options. */
+  railMaterial: MeshStandardMaterial | null;
+}
+
+/** Measure where the legs stand and where the valance ends, in model units. */
+function measureFrame(root: Object3D, variant: ModelVariant): FrameGeometry | null {
+  root.updateMatrixWorld(true);
+  const all = new Box3().setFromObject(root);
+  const legs = new Box3();
+  const print = new Box3();
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    const names = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => m.name);
+    if (variant.frameMaterial && names.includes(variant.frameMaterial)) legs.expandByObject(mesh);
+    if (names.includes(variant.printMaterial)) print.expandByObject(mesh);
+  });
+  if (legs.isEmpty() || print.isEmpty()) return null;
+  // Atlas UVs per model unit, from the widest upright (rotation 0) rectangular panel.
+  const upright = Object.values(variant.uv).filter((p) => p.rotation === 0).map((p) => p.rect[2]);
+  const printWidth = print.max.x - print.min.x;
+  return {
+    centerX: (legs.min.x + legs.max.x) / 2,
+    centerZ: (legs.min.z + legs.max.z) / 2,
+    halfX: (legs.max.x - legs.min.x) / 2,
+    halfZ: (legs.max.z - legs.min.z) / 2,
+    groundY: all.min.y,
+    eaveY: print.min.y,
+    uvPerUnit: (upright.length ? Math.max(...upright) : 1) / printWidth,
+  };
 }
 
 /**
@@ -27,7 +61,8 @@ interface PreparedModel {
  * The print material becomes a MeshPhysicalMaterial (sheen + clearcoat)
  * extended with the procedural fabric shader.
  */
-function prepareModel(scene: Object3D, printMaterial: string, transition: TransitionUniforms): PreparedModel {
+function prepareModel(scene: Object3D, variant: ModelVariant, transition: TransitionUniforms): PreparedModel {
+  const { printMaterial } = variant;
   const root = scene.clone(true);
   const materials = new Map<string, MeshStandardMaterial[]>();
   const fabric = new FabricSurface(transition);
@@ -70,7 +105,17 @@ function prepareModel(scene: Object3D, printMaterial: string, transition: Transi
     });
     mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
   });
-  return { root, materials, bakedFabric, fabric };
+  // The GLB's frame material is texture-mapped (red foot caps share it), so
+  // generated rails get a map-free clone, registered alongside it so the
+  // frame-colour option tints both.
+  let railMaterial: MeshStandardMaterial | null = null;
+  const frameList = variant.frameMaterial ? materials.get(variant.frameMaterial) : undefined;
+  if (frameList?.length) {
+    railMaterial = frameList[0].clone();
+    railMaterial.map = null;
+    frameList.push(railMaterial);
+  }
+  return { root, materials, bakedFabric, fabric, frame: measureFrame(root, variant), railMaterial };
 }
 
 export function ProductModel({ onBounds }: Props) {
@@ -82,9 +127,11 @@ export function ProductModel({ onBounds }: Props) {
   const atlas = useAtlasTexture();
   const invalidate = useThree((s) => s.invalidate);
 
-  const { root, materials, bakedFabric, fabric } = useMemo(
-    () => prepareModel(scene, variant.printMaterial, atlas.transition),
-    [scene, variant.printMaterial, atlas],
+  const { root, materials, bakedFabric, fabric, frame, railMaterial } = useMemo(
+    () => prepareModel(scene, variant, atlas.transition),
+    // The variant object is static product data; url + material identify it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scene, variant.url, variant.printMaterial, atlas],
   );
   useEffect(() => () => fabric.dispose(), [fabric]);
 
@@ -163,6 +210,8 @@ export function ProductModel({ onBounds }: Props) {
       onClick={onClick}
       onPointerOver={() => (document.body.style.cursor = 'pointer')}
       onPointerOut={() => (document.body.style.cursor = '')}
-    />
+    >
+      {frame && <TentWalls frame={frame} fabric={fabric} railMaterial={railMaterial} />}
+    </primitive>
   );
 }

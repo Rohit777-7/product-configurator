@@ -52,6 +52,8 @@ export interface ModelVariant {
   printMaterial: string;
   /** Optional material that gets the "underside" colour. */
   innerMaterial?: string;
+  /** Frame material (used for generated parts such as wall rails). */
+  frameMaterial?: string;
   /** Uniform scale applied to the scene (lets one mesh serve several sizes). */
   scale?: number;
   uv: Record<string, UvPlacement>;
@@ -124,6 +126,8 @@ export interface AddonDefinition {
   label: string;
   description: string;
   maxQuantity: number;
+  /** Shown on the 3D model as a side wall of this height, one side per unit. */
+  wall?: 'full' | 'half';
 }
 
 export interface ProductDefinition {

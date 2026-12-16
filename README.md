@@ -276,6 +276,16 @@ configuration and the renderer.
     loading manager, then the first model on screen. This comes through a tiny store, so the
     main bundle doesn't need drei.
   - When loading finishes, the tent "prints" blue, the curtain lifts and the UI staggers in.
+- **Side walls on the model.** The supplied GLBs have no walls, so they're generated.
+  - The engine measures the loaded model (legs from the frame material, eave height from the
+    bottom of the print mesh).
+  - Add-ons with `wall: 'full' | 'half'` hang draped fabric sheets between the legs, in this
+    order: back, then left, then right, then front (`src/core/walls.ts`).
+  - Each wall is dyed with the background of the valance on the same side, and uses the
+    textile shader and selected finish.
+  - Half walls get a rail that follows the frame colour.
+  - Walls unroll and roll up with GSAP.
+  - This works for any model variant without per-model data.
 - **Print-safe area.** The 2D editor draws a dotted safe zone (inset about the triangle's
   incentre for roof panels). The starter artwork sits inside it, so roof logos keep clear of the
   hip seams where neighbouring panels meet.

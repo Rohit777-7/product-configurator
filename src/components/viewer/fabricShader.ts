@@ -99,6 +99,7 @@ float fabricFade = 0.0;
 vec2 fabricP = vec2( 0.0 );
 #ifdef USE_MAP
   vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+#ifndef FABRIC_NO_SWEEP
   if ( uMix < 1.0 ) {
     vec4 prevColor = texture2D( uPrevMap, vMapUv );
     float d = distance( vFabricWorld, uOrigin ) / uRadius;
@@ -108,6 +109,7 @@ vec2 fabricP = vec2( 0.0 );
     sampledDiffuseColor = mix( prevColor, sampledDiffuseColor, reveal );
     fabricGlow = ( 1.0 - smoothstep( 0.0, 0.1, abs( d - edge ) ) ) * sin( PI * uMix );
   }
+#endif
   diffuseColor *= sampledDiffuseColor;
 
   fabricP = vMapUv * uWeaveScale;
@@ -166,8 +168,15 @@ export class FabricSurface {
     };
   }
 
-  attach(material: MeshPhysicalMaterial) {
+  /**
+   * Extend a material with the textile shader. Materials that are not
+   * mapped to the print atlas (e.g. generated side walls) opt out of the
+   * print sweep but still follow the selected finish.
+   */
+  attach(material: MeshPhysicalMaterial, { sweep = true } = {}) {
     this.materials.push(material);
+    if (this.finish) Object.assign(material, pbrOf(this.finish));
+    if (!sweep) material.defines = { ...material.defines, FABRIC_NO_SWEEP: '' };
     material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
@@ -180,7 +189,11 @@ export class FabricSurface {
         .replace('#include <normal_fragment_maps>', FRAGMENT_NORMAL)
         .replace('#include <emissivemap_fragment>', FRAGMENT_EMISSIVE);
     };
-    material.customProgramCacheKey = () => 'fabric-surface-v1';
+    material.customProgramCacheKey = () => (sweep ? 'fabric-surface-v1' : 'fabric-surface-v1-nosweep');
+  }
+
+  detach(material: MeshPhysicalMaterial) {
+    this.materials = this.materials.filter((m) => m !== material);
   }
 
   /** Centre the print sweep on the canopy apex. */
@@ -198,16 +211,7 @@ export class FabricSurface {
   setFinish(next: FabricFinish, onFrame: () => void, animate = true) {
     if (next === this.finish) return;
     const u = this.uniforms;
-    // Keep sheen / clearcoat above zero so all finishes share one program
-    // (no shader recompilation hitch when switching).
-    const pbr = {
-      roughness: next.roughness,
-      sheen: Math.max(next.sheen, 1e-3),
-      sheenRoughness: next.sheenRoughness,
-      clearcoat: Math.max(next.clearcoat, 1e-3),
-      clearcoatRoughness: next.clearcoatRoughness,
-      envMapIntensity: next.envMapIntensity,
-    };
+    const pbr = pbrOf(next);
     const weave = WEAVE_WEIGHTS[next.weave];
     this.timeline?.kill();
 
@@ -238,6 +242,21 @@ export class FabricSurface {
   dispose() {
     this.timeline?.kill();
   }
+}
+
+/**
+ * PBR parameters of a finish. Sheen / clearcoat stay above zero so every
+ * finish shares one shader program (no recompilation hitch on switching).
+ */
+function pbrOf(f: FabricFinish) {
+  return {
+    roughness: f.roughness,
+    sheen: Math.max(f.sheen, 1e-3),
+    sheenRoughness: f.sheenRoughness,
+    clearcoat: Math.max(f.clearcoat, 1e-3),
+    clearcoatRoughness: f.clearcoatRoughness,
+    envMapIntensity: f.envMapIntensity,
+  };
 }
 
 export function prefersReducedMotion(): boolean {

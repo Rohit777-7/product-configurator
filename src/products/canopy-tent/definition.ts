@@ -101,6 +101,7 @@ const variant = (id: string, file: string, uv: Record<string, UvPlacement>, scal
   url: `${base}models/${file}`,
   printMaterial: 'fabric_Mat',
   innerMaterial: 'Inner_fabric',
+  frameMaterial: 'Metal_mat',
   scale,
   uv,
 });
@@ -188,8 +189,8 @@ export const canopyTent: ProductDefinition = {
     },
   ],
   addons: [
-    { id: 'full-wall', label: 'Full sidewall', description: 'Printed full-height backwall', maxQuantity: 3 },
-    { id: 'half-wall', label: 'Half wall', description: 'Printed rail-height wall', maxQuantity: 3 },
+    { id: 'full-wall', label: 'Full sidewall', description: 'Full-height wall in your canopy colour', maxQuantity: 3, wall: 'full' },
+    { id: 'half-wall', label: 'Half wall', description: 'Rail-height wall in your canopy colour', maxQuantity: 3, wall: 'half' },
     { id: 'weights', label: 'Weight bags (set of 4)', description: 'Sand bags with velcro straps', maxQuantity: 4 },
     { id: 'roller-bag', label: 'Roller bag upgrade', description: 'Wheeled carry bag', maxQuantity: 1 },
   ],
