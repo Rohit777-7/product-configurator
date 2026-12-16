@@ -1,7 +1,7 @@
 import { useGLTF } from '@react-three/drei';
-import type { ThreeEvent } from '@react-three/fiber';
+import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
-import { Box3, Color, Mesh, MeshStandardMaterial, Sphere, type Object3D } from 'three';
+import { Box3, Color, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Sphere, type Object3D } from 'three';
 import { getArtboard, getModelVariant } from '../../core/configuration';
 import { elementAt, uvToPanel } from '../../core/hitTest';
 import { useConfigurator, useConfiguratorStore } from '../../core/store';
@@ -12,24 +12,58 @@ interface Props {
   onBounds: (sphere: Sphere) => void;
 }
 
-function collectMaterials(root: Object3D): Map<string, MeshStandardMaterial[]> {
-  const map = new Map<string, MeshStandardMaterial[]>();
+interface PreparedModel {
+  root: Object3D;
+  materials: Map<string, MeshStandardMaterial[]>;
+  /** The artist's original fabric colour texture (used as a shading layer). */
+  bakedFabric: CanvasImageSource | null;
+}
+
+/**
+ * Clone the cached GLB scene and its materials so they can be customised.
+ * The print material becomes a MeshPhysicalMaterial with a soft sheen –
+ * polyester canopy fabric catches light at grazing angles.
+ */
+function prepareModel(scene: Object3D, printMaterial: string): PreparedModel {
+  const root = scene.clone(true);
+  const materials = new Map<string, MeshStandardMaterial[]>();
+  let bakedFabric: CanvasImageSource | null = null;
+
   root.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const cloned = mats.map((m) => {
-      const c = (m as MeshStandardMaterial).clone();
-      const list = map.get(c.name) ?? [];
+    const source = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const cloned = source.map((raw) => {
+      const m = raw as MeshStandardMaterial;
+      let c: MeshStandardMaterial;
+      if (m.name === printMaterial) {
+        bakedFabric ??= (m.map?.image as CanvasImageSource | undefined) ?? null;
+        c = new MeshPhysicalMaterial({
+          name: m.name,
+          side: m.side,
+          normalMap: m.normalMap,
+          normalScale: m.normalScale.clone().multiplyScalar(0.8),
+          roughnessMap: m.roughnessMap,
+          roughness: 0.92,
+          metalness: 0,
+          sheen: 0.22,
+          sheenRoughness: 0.55,
+          sheenColor: new Color('#ffffff'),
+          envMapIntensity: 0.45,
+        });
+      } else {
+        c = m.clone();
+      }
+      const list = materials.get(c.name) ?? [];
       list.push(c);
-      map.set(c.name, list);
+      materials.set(c.name, list);
       return c;
     });
     mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
   });
-  return map;
+  return { root, materials, bakedFabric };
 }
 
 export function ProductModel({ onBounds }: Props) {
@@ -38,31 +72,35 @@ export function ProductModel({ onBounds }: Props) {
   const options = useConfigurator((s) => s.config.options);
   const variant = getModelVariant(product, options);
   const { scene } = useGLTF(variant.url);
-  const texture = useAtlasTexture();
+  const atlas = useAtlasTexture();
+  const invalidate = useThree((s) => s.invalidate);
 
-  // Clone per variant so materials can be customised without touching the cache.
-  const { root, materials } = useMemo(() => {
-    const root = scene.clone(true);
-    return { root, materials: collectMaterials(root) };
-  }, [scene]);
+  const { root, materials, bakedFabric } = useMemo(
+    () => prepareModel(scene, variant.printMaterial),
+    [scene, variant.printMaterial],
+  );
 
-  // Bind the generated print texture.
+  // Bind the generated print texture and the baked fabric shading.
   useEffect(() => {
     for (const m of materials.get(variant.printMaterial) ?? []) {
-      m.map = texture;
+      m.map = atlas.texture;
       m.color = new Color('#ffffff');
       m.needsUpdate = true;
     }
-  }, [materials, texture, variant.printMaterial]);
+    atlas.setShading(bakedFabric, store.getState().config);
+    invalidate();
+  }, [materials, atlas, bakedFabric, variant.printMaterial, store, invalidate]);
 
   // Underside colour follows the first panel's background.
   const underside = useConfigurator((s) => s.config.panels[product.panels[0].id].background);
   useEffect(() => {
     if (!variant.innerMaterial) return;
     for (const m of materials.get(variant.innerMaterial) ?? []) {
-      m.color = new Color(underside).multiplyScalar(0.8);
+      m.color = new Color(underside).multiplyScalar(0.72);
+      m.roughness = 0.95;
     }
-  }, [materials, underside, variant.innerMaterial]);
+    invalidate();
+  }, [materials, underside, variant.innerMaterial, invalidate]);
 
   // Option effects (e.g. frame colour → metal material tint).
   useEffect(() => {
@@ -77,7 +115,8 @@ export function ProductModel({ onBounds }: Props) {
         }
       }
     }
-  }, [materials, options, product]);
+    invalidate();
+  }, [materials, options, product, invalidate]);
 
   // Frame the camera whenever the model variant changes.
   const scale = variant.scale ?? 1;

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { formatMoney } from '../../core/format';
 import { useConfigurator } from '../../core/store';
 import type { QuoteState } from '../../hooks/useQuote';
@@ -36,31 +35,21 @@ export function QuantityField() {
 
 export function PriceBreakdown({ quoteState }: { quoteState: QuoteState }) {
   const { quote, loading, error } = quoteState;
-  const [open, setOpen] = useState(false);
   return (
     <div className="price-box" aria-live="polite">
-      <button type="button" className="price-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span>
-          <span className="price-total">{quote ? formatMoney(quote.total, quote.currency) : '—'}</span>
-          {quote && quote.unitPrice !== quote.total && (
-            <span className="muted small"> · {formatMoney(quote.unitPrice, quote.currency)} / tent</span>
-          )}
-        </span>
-        <span className="muted small">
-          {loading ? <span className="spinner spinner-sm" /> : null} {open ? 'Hide' : 'Details'} ▾
-        </span>
-      </button>
+      <div className="price-box-head">
+        <span>Price breakdown</span>
+        {loading && <span className="spinner spinner-sm" />}
+      </div>
       {error && <p className="error small">Pricing unavailable: {error}</p>}
-      {open && quote && (
+      {quote && (
         <table className="breakdown">
           <tbody>
             {quote.lines.map((l) => (
               <tr key={l.code} className={l.kind === 'discount' ? 'discount' : ''}>
                 <td>
                   {l.label}
-                  {l.quantity > 1 && l.kind !== 'discount' && (
-                    <span className="muted"> × {l.quantity}</span>
-                  )}
+                  {l.quantity > 1 && l.kind !== 'discount' && <span className="muted"> × {l.quantity}</span>}
                 </td>
                 <td>{formatMoney(l.total, quote.currency)}</td>
               </tr>
@@ -74,7 +63,7 @@ export function PriceBreakdown({ quoteState }: { quoteState: QuoteState }) {
           </tfoot>
         </table>
       )}
-      {open && quote && <p className="muted tiny">Quote {quote.quoteId} · from pricing API</p>}
+      {quote && <p className="muted tiny">Quote {quote.quoteId} · priced by the pricing API</p>}
     </div>
   );
 }

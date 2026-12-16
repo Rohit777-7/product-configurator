@@ -1,3 +1,4 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { getArtboard } from '../../core/configuration';
 import { drawPanel, measureElement, tracePanelPath } from '../../core/render/panelRenderer';
@@ -6,7 +7,7 @@ import type { DesignElement } from '../../core/types';
 import { useImageVersion } from '../../hooks/useImageVersion';
 
 const SNAP = 0.012;
-const PADDING = 28;
+const PADDING = 4;
 
 type Gesture =
   | { kind: 'move'; id: string; startX: number; startY: number; x0: number; y0: number }
@@ -70,6 +71,12 @@ export function PanelEditor2D() {
   }, [design, assets, W, H, art.panel.shape, imageVersion]);
 
   const update = store.getState().updateElement;
+
+  const stepPanel = (dir: 1 | -1) => {
+    const ids = product.panels.map((p) => p.id);
+    const next = ids[(ids.indexOf(panelId) + dir + ids.length) % ids.length];
+    store.getState().selectPanel(next);
+  };
 
   const toLocal = (e: { clientX: number; clientY: number }) => {
     const r = canvasRef.current!.getBoundingClientRect();
@@ -189,14 +196,21 @@ export function PanelEditor2D() {
   return (
     <div className="editor2d">
       <div className="editor2d-head">
-        <div>
-          <strong>{art.panel.label}</strong>
-          <span className="muted">
-            {' '}
-            · print {art.printWidthIn.toFixed(0)}″ × {art.printHeightIn.toFixed(0)}″
-          </span>
+        <div className="panel-nav">
+          <button type="button" className="icon-btn sm" onClick={() => stepPanel(-1)} aria-label="Previous panel">
+            <ChevronLeft size={17} />
+          </button>
+          <div className="panel-nav-title">
+            <strong>{art.panel.label}</strong>
+            <span className="muted">
+              {art.printWidthIn.toFixed(0)}″ × {art.printHeightIn.toFixed(0)}″ print
+            </span>
+          </div>
+          <button type="button" className="icon-btn sm" onClick={() => stepPanel(1)} aria-label="Next panel">
+            <ChevronRight size={17} />
+          </button>
         </div>
-        <span className="muted small hide-sm">Drag to move · corner to resize · ◯ to rotate · ⌫ delete</span>
+        <span className="muted small hide-compact editor-hint">Drag · corner to resize · top handle to rotate · Del to remove</span>
       </div>
       <div className="editor2d-stage" ref={containerRef} onPointerDown={() => store.getState().selectElement(null)}>
         {W > 0 && (

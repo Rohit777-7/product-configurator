@@ -8,7 +8,7 @@ import { useConfiguratorStore } from '../../core/store';
 import type { Configuration, ProductDefinition } from '../../core/types';
 
 /** A print atlas canvas bound to a GPU texture. */
-class LiveAtlas {
+export class LiveAtlas {
   readonly texture: CanvasTexture;
   private renderer: AtlasRenderer;
   private product: ProductDefinition;
@@ -22,6 +22,11 @@ class LiveAtlas {
     this.texture.flipY = false; // glTF UV convention: origin top-left
     this.texture.colorSpace = SRGBColorSpace;
     this.texture.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
+  }
+
+  setShading(source: CanvasImageSource | null, config: Configuration) {
+    this.renderer.setShading(source);
+    this.redraw(config);
   }
 
   redraw(config: Configuration) {
@@ -41,7 +46,7 @@ class LiveAtlas {
  * re-composite the canvas (at most once per animation frame) and flag the
  * GPU texture for upload – the R3F tree does not re-render while dragging.
  */
-export function useAtlasTexture(): CanvasTexture {
+export function useAtlasTexture(): LiveAtlas {
   const store = useConfiguratorStore();
   const gl = useThree((s) => s.gl);
   const invalidate = useThree((s) => s.invalidate);
@@ -76,5 +81,5 @@ export function useAtlasTexture(): CanvasTexture {
 
   useEffect(() => () => atlas.dispose(), [atlas]);
 
-  return atlas.texture;
+  return atlas;
 }

@@ -1,3 +1,15 @@
+import {
+  AlignHorizontalJustifyCenter,
+  AlignVerticalJustifyCenter,
+  ArrowDown,
+  ArrowUp,
+  Copy,
+  FlipHorizontal2,
+  ImagePlus,
+  Image as ImageIcon,
+  Trash2,
+  Type,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ACCEPTED_IMAGE_TYPES, fileToAsset } from '../../core/assets';
 import { useConfigurator } from '../../core/store';
@@ -66,9 +78,10 @@ function ImageInspector({ el }: { el: ImageElement }) {
       <Field label={`Width ${Math.round(el.width * 100)}% of panel`}>
         <input type="range" min={0.03} max={1.2} step={0.005} value={el.width} onChange={(e) => update(el.id, { width: Number(e.target.value) })} />
       </Field>
-      <label className="check">
-        <input type="checkbox" checked={el.flipX} onChange={(e) => update(el.id, { flipX: e.target.checked })} /> Mirror horizontally
-      </label>
+      <button type="button" className={`btn btn-sm btn-outline${el.flipX ? ' is-on' : ''}`} onClick={() => update(el.id, { flipX: !el.flipX })} aria-pressed={el.flipX}>
+        <FlipHorizontal2 size={14} /> Mirror
+      </button>
+      <div className="spacer-sm" />
     </>
   );
 }
@@ -84,24 +97,24 @@ function ElementInspector({ el }: { el: DesignElement }) {
       <Field label={`Rotation ${Math.round(el.rotation)}°`}>
         <input type="range" min={0} max={359} step={1} value={el.rotation} onChange={(e) => update(el.id, { rotation: Number(e.target.value) })} />
       </Field>
-      <div className="btn-row">
-        <button type="button" className="btn btn-sm" onClick={() => update(el.id, { x: 0.5 })} title="Centre horizontally">
-          ⇔ Centre
+      <div className="tool-row" role="toolbar" aria-label="Arrange">
+        <button type="button" className="tool" onClick={() => update(el.id, { x: 0.5 })} title="Centre horizontally" aria-label="Centre horizontally">
+          <AlignHorizontalJustifyCenter size={16} />
         </button>
-        <button type="button" className="btn btn-sm" onClick={() => update(el.id, { y: 0.5 })} title="Centre vertically">
-          ⇕ Middle
+        <button type="button" className="tool" onClick={() => update(el.id, { y: 0.5 })} title="Centre vertically" aria-label="Centre vertically">
+          <AlignVerticalJustifyCenter size={16} />
         </button>
-        <button type="button" className="btn btn-sm" onClick={() => move(el.id, 1)} title="Bring forward">
-          ↑ Forward
+        <button type="button" className="tool" onClick={() => move(el.id, 1)} title="Bring forward" aria-label="Bring forward">
+          <ArrowUp size={16} />
         </button>
-        <button type="button" className="btn btn-sm" onClick={() => move(el.id, -1)} title="Send backward">
-          ↓ Back
+        <button type="button" className="tool" onClick={() => move(el.id, -1)} title="Send backward" aria-label="Send backward">
+          <ArrowDown size={16} />
         </button>
-        <button type="button" className="btn btn-sm" onClick={() => duplicate(el.id)}>
-          Duplicate
+        <button type="button" className="tool" onClick={() => duplicate(el.id)} title="Duplicate" aria-label="Duplicate">
+          <Copy size={16} />
         </button>
-        <button type="button" className="btn btn-sm btn-danger" onClick={() => remove(el.id)}>
-          Delete
+        <button type="button" className="tool danger" onClick={() => remove(el.id)} title="Delete" aria-label="Delete">
+          <Trash2 size={16} />
         </button>
       </div>
     </div>
@@ -147,12 +160,14 @@ export function DesignTools() {
         <ColorPicker label="background colour" value={design.background} palette={product.palette} onChange={setBackground} />
       </Field>
 
-      <div className="btn-row">
-        <button type="button" className="btn" onClick={() => addText()}>
-          + Add text
+      <div className="add-tiles">
+        <button type="button" className="add-tile" onClick={() => addText()}>
+          <Type size={20} />
+          <span>Add text</span>
         </button>
-        <button type="button" className="btn" onClick={() => fileRef.current?.click()} disabled={busy}>
-          {busy ? 'Processing…' : '+ Upload logo'}
+        <button type="button" className="add-tile" onClick={() => fileRef.current?.click()} disabled={busy}>
+          {busy ? <span className="spinner" /> : <ImagePlus size={20} />}
+          <span>{busy ? 'Processing…' : 'Upload logo'}</span>
         </button>
         <input ref={fileRef} type="file" hidden accept={ACCEPTED_IMAGE_TYPES.join(',')} onChange={(e) => onFile(e.target.files?.[0])} />
       </div>
@@ -164,7 +179,7 @@ export function DesignTools() {
             {[...design.elements].reverse().map((el) => (
               <li key={el.id}>
                 <button type="button" className={el.id === selectedId ? 'active' : ''} onClick={() => selectElement(el.id)}>
-                  <span className="layer-kind">{el.type === 'text' ? 'T' : '▣'}</span>
+                  <span className="layer-kind">{el.type === 'text' ? <Type size={13} /> : <ImageIcon size={13} />}</span>
                   <span className="layer-name">{el.type === 'text' ? el.text || '(empty)' : assets[el.assetId]?.name ?? 'Image'}</span>
                 </button>
               </li>
@@ -176,7 +191,7 @@ export function DesignTools() {
       {selected ? (
         <ElementInspector el={selected} />
       ) : (
-        <p className="muted small">Select an element on the artboard or the 3D model to edit it.</p>
+        <p className="hint-card">Tap an element on the artboard — or directly on the 3D tent — to edit it.</p>
       )}
 
       <div className="copy-to">

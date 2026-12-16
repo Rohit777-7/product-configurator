@@ -1,22 +1,17 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { normalizeConfiguration } from '../core/configuration';
 import { draftKey } from '../core/format';
-import { useConfigurator, useConfiguratorStore } from '../core/store';
+import { useConfiguratorStore } from '../core/store';
 import { useCheckout } from '../hooks/useCheckout';
 import { useQuote } from '../hooks/useQuote';
 import { services } from '../services';
 import { isEmbedded, postToParent, startEmbedBridge } from '../services/embedBridge';
+import { SPLIT_QUERY, useMediaQuery, useUi, WIDE_QUERY } from '../ui/uiStore';
 import { CartModal } from './CartModal';
-import { PanelEditor2D } from './editor/PanelEditor2D';
-import { DesignTools } from './sidebar/DesignTools';
-import { OptionGroups } from './sidebar/OptionGroups';
-import { PanelPicker } from './sidebar/PanelPicker';
-import { Addons, PriceBreakdown, QuantityField } from './sidebar/Summary';
-import { Section } from './ui/controls';
-
-// three.js + R3F are the heaviest part of the bundle: load them in parallel
-// with the rest of the UI rather than blocking first paint.
-const Viewer3D = lazy(() => import('./viewer/Viewer3D').then((m) => ({ default: m.Viewer3D })));
+import { CheckoutBar } from './layout/CheckoutBar';
+import { Stage } from './layout/Stage';
+import { StepPanel } from './layout/StepPanel';
+import { TopBar } from './layout/TopBar';
 
 function useDraftPersistence() {
   const store = useConfiguratorStore();
@@ -47,61 +42,39 @@ function useSharedConfigurationLoader() {
   }, [store]);
 }
 
-function HistoryButtons() {
-  const canUndo = useConfigurator((s) => s.past.length > 0);
-  const canRedo = useConfigurator((s) => s.future.length > 0);
-  const undo = useConfigurator((s) => s.undo);
-  const redo = useConfigurator((s) => s.redo);
-  const reset = useConfigurator((s) => s.reset);
-  return (
-    <div className="history">
-      <button type="button" className="icon-btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
-        ↶
-      </button>
-      <button type="button" className="icon-btn" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
-        ↷
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-sm"
-        onClick={() => window.confirm('Start over with the default design?') && reset()}
-      >
-        Reset
-      </button>
-    </div>
-  );
-}
-
-function ShareButton() {
+/**
+ * On screens without split view, jump to the 2D editor when the user starts
+ * working on artwork (an element gets selected while on the design step).
+ */
+function useCompactEditorFollow() {
   const store = useConfiguratorStore();
-  const [label, setLabel] = useState('Save & share');
-  const onClick = async () => {
-    const saved = await services.configurations.save(store.getState().config);
-    store.getState().markSaved(saved.id);
-    try {
-      await navigator.clipboard.writeText(saved.url);
-      setLabel('Link copied ✓');
-    } catch {
-      window.prompt('Share this link', saved.url);
-    }
-    setTimeout(() => setLabel('Save & share'), 2500);
-  };
-  return (
-    <button type="button" className="btn btn-ghost btn-sm" onClick={onClick}>
-      {label}
-    </button>
-  );
+  const canSplit = useMediaQuery(SPLIT_QUERY);
+  useEffect(() => {
+    if (canSplit) return;
+    return store.subscribe((s, prev) => {
+      const picked = s.selection.elementId && s.selection.elementId !== prev.selection.elementId;
+      const ui = useUi.getState();
+      if (picked && ui.step === 'design' && ui.viewMode === '3d') ui.setViewMode('2d');
+    });
+  }, [store, canSplit]);
 }
 
+/**
+ * App shell. Full-viewport, never scrolls as a page:
+ *  • wide    (desktop, tablet/phone landscape): stage | step panel with checkout footer
+ *  • stacked (phones, tablet portrait):         stage / bottom sheet / checkout bar
+ */
 export function Configurator() {
   const store = useConfiguratorStore();
-  const product = useConfigurator((s) => s.product);
   const quoteState = useQuote();
   const checkout = useCheckout();
   const embedded = isEmbedded();
+  const wide = useMediaQuery(WIDE_QUERY);
+  const collapsed = useUi((s) => s.sheetCollapsed);
 
   useDraftPersistence();
   useSharedConfigurationLoader();
+  useCompactEditorFollow();
 
   useEffect(
     () =>
@@ -114,70 +87,21 @@ export function Configurator() {
     if (quoteState.quote) postToParent('quote', { total: quoteState.quote.total, currency: quoteState.quote.currency });
   }, [quoteState.quote]);
 
+  const bar = <CheckoutBar quoteState={quoteState} checkout={checkout} />;
+
   return (
-    <div className={`app${embedded ? ' embedded' : ''}`}>
-      <header className="topbar">
-        <div className="brand">
-          <h1>{product.name}</h1>
-          <p className="muted small hide-sm">{product.tagline}</p>
-        </div>
-        <div className="topbar-actions">
-          <HistoryButtons />
-          <ShareButton />
-        </div>
-      </header>
-
-      <main className="workspace">
-        <section className="stage" aria-label="Preview">
-          <div className="stage-3d">
-            <Suspense fallback={<div className="viewer-loader center"><span className="spinner" /> Loading 3D viewer…</div>}>
-              <Viewer3D />
-            </Suspense>
-            <span className="stage-hint muted small">Drag to orbit · scroll to zoom · click a panel to edit it</span>
-          </div>
-          <div className="stage-2d">
-            <PanelEditor2D />
-          </div>
-        </section>
-
-        <aside className="sidebar" aria-label="Configuration">
-          <div className="sidebar-scroll">
-            <Section step={1} title="Size & frame">
-              <OptionGroups ids={['size', 'frame', 'frameColor']} />
-            </Section>
-            <Section step={2} title="Design your canopy">
-              <PanelPicker />
-              <DesignTools />
-            </Section>
-            <Section step={3} title="Add-ons">
-              <Addons />
-            </Section>
-            <Section step={4} title="Production & quantity">
-              <OptionGroups ids={['production']} />
-              <QuantityField />
-            </Section>
-          </div>
-
-          <footer className="checkout">
-            <PriceBreakdown quoteState={quoteState} />
-            {checkout.error && <p className="error small">{checkout.error}</p>}
-            <div className="checkout-actions">
-              <button type="button" className="btn" onClick={checkout.downloadPdf} disabled={checkout.busy}>
-                Proof PDF
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={checkout.addToCart}
-                disabled={checkout.busy || !quoteState.quote}
-              >
-                {checkout.busy ? checkout.stepLabel : 'Add to cart'}
-              </button>
-            </div>
-          </footer>
-        </aside>
-      </main>
-
+    <div
+      className={[
+        'app',
+        wide ? 'layout-wide' : 'layout-stacked',
+        embedded ? 'embedded' : '',
+        !wide && collapsed ? 'sheet-collapsed' : '',
+      ].join(' ')}
+    >
+      <TopBar />
+      <Stage />
+      <StepPanel quoteState={quoteState} checkout={checkout} wide={wide} footer={wide ? bar : undefined} />
+      {!wide && bar}
       {checkout.outcome && <CartModal outcome={checkout.outcome} onClose={checkout.clearOutcome} />}
     </div>
   );

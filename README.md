@@ -30,7 +30,7 @@ npm run build      # type-check + production build into dist/
 | Shopify + dynamic pricing | `PricingService` (mock API with server-side price logic) → `Quote` with Shopify variant IDs → `CartAdapter` (`/cart/add.js`, postMessage, or mock) |
 | PDF production summary | Order sheet with 3D renders, selections and price; artwork per panel with a measured spec in inches; config JSON appendix |
 | Embeddable via iframe | `?embed=1`, postMessage protocol, auto-height, host script `public/embed/configurator-host.js`, Shopify Liquid snippet |
-| Responsive / optimised | Desktop split view; stacked layout on mobile. GLBs 10 MB → 0.6 MB. 3D and PDF code are lazy-loaded. Render-on-demand |
+| Responsive / optimised | Full-viewport app: the page never scrolls (see *App shell*). GLBs 10 MB → 0.6 MB. 3D and PDF code are lazy-loaded. Render-on-demand |
 
 ---
 
@@ -220,7 +220,30 @@ configuration and the renderer.
   messages are origin-checked on both sides.
 - The build uses `base: './'`, so it can be served from any path or CDN folder.
 
-### 8. Performance
+### 8. App shell, responsiveness and realism
+
+- **No page scroll.** The UI is a `100dvh` grid, and only the options panel scrolls internally.
+  The layout is chosen by media query (`src/ui/uiStore.ts`):
+  - **Wide** (desktops, tablets and phones in landscape): studio stage beside a 4-step panel
+    (Size & frame → Design → Extras → Review) with the price and CTA pinned to its footer.
+  - **Stacked** (phones and tablets in portrait): stage, then a collapsible bottom sheet with
+    step tabs, then a fixed price + CTA bar (safe-area aware).
+- **Stage views:** *Split* (3D above the 2D editor, on screens tall enough), *3D*, and *Edit 2D*.
+  In *Edit 2D* the live 3D view shrinks to a picture-in-picture inset, so the 2D→3D sync stays
+  visible even on phones. On small screens the Design step opens the 2D editor automatically,
+  and the editor has its own previous/next panel switcher.
+- **Realism:**
+  - The artist's baked fabric texture is turned into a luminance shading layer and multiplied
+    over the print in the atlas, so creases, seams and folds shade the customer's artwork like
+    real cloth. This affects the 3D preview only; production artwork stays flat.
+  - The canopy uses a `MeshPhysicalMaterial` with a light sheen.
+  - Studio lighting comes from local Lightformers (no HDR download), with a soft directional
+    shadow plus contact shadows.
+  - Exposure is tuned so on-screen colour matches the artwork hex values.
+- UI state (step, view, camera presets) lives in a separate store, so it never leaks into the
+  configuration, pricing or cart.
+
+### 9. Performance
 
 - **GLB optimisation:** 31 MB → 1.7 MB total (textures resized to 1024 px and converted to WebP,
   meshopt geometry; `npm run optimize:models`). UVs stay plain 0..1 (no texture transform),

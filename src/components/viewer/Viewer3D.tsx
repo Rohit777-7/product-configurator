@@ -1,9 +1,10 @@
 import { CameraControls, ContactShadows, Environment, Lightformer, useGLTF, useProgress } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Suspense, useCallback, useEffect, useRef } from 'react';
-import { PerspectiveCamera, Vector2, Vector3, type Sphere } from 'three';
+import { Color, PerspectiveCamera, Vector2, Vector3, type Sphere } from 'three';
 import { useConfigurator } from '../../core/store';
 import type { PanelDefinition } from '../../core/types';
+import { useUi, type CameraPreset } from '../../ui/uiStore';
 import { ProductModel } from './ProductModel';
 import { VIEW_ANGLES, viewerBridge, type ViewName } from './viewerBridge';
 
@@ -15,30 +16,61 @@ const SIDE_AZIMUTH: Record<PanelDefinition['side'], number> = {
   top: 0,
 };
 
+const PRESETS: Record<CameraPreset, { azimuth: number; polar: number }> = {
+  hero: { azimuth: Math.PI / 5, polar: 1.15 },
+  front: { azimuth: 0, polar: 1.3 },
+  side: { azimuth: Math.PI / 2, polar: 1.3 },
+  back: { azimuth: Math.PI, polar: 1.3 },
+  top: { azimuth: Math.PI / 4, polar: 0.45 },
+};
 
-/** Turns the camera toward the selected panel when the 2D side asks for it. */
-function CameraFocus({ controls }: { controls: React.RefObject<CameraControls | null> }) {
+const STUDIO_BG = new Color('#ecebe7');
+
+type ControlsRef = React.RefObject<CameraControls | null>;
+
+function rotateShortWay(c: CameraControls, azimuth: number, polar: number) {
+  const current = c.azimuthAngle;
+  const delta = Math.atan2(Math.sin(azimuth - current), Math.cos(azimuth - current));
+  c.rotateTo(current + delta, polar, true);
+}
+
+/** Turns the camera toward the selected panel, or to a requested preset. */
+function CameraDirector({ controls }: { controls: ControlsRef }) {
   const nonce = useConfigurator((s) => s.focusNonce);
   const panelId = useConfigurator((s) => s.selection.panelId);
   const product = useConfigurator((s) => s.product);
+  const camera = useUi((s) => s.camera);
 
   useEffect(() => {
     const c = controls.current;
     const panel = product.panels.find((p) => p.id === panelId);
     if (!c || !panel || nonce === 0) return;
-    const target = SIDE_AZIMUTH[panel.side];
-    // Rotate the short way round from wherever the user left the camera.
-    const current = c.azimuthAngle;
-    const delta = Math.atan2(Math.sin(target - current), Math.cos(target - current));
-    c.rotateTo(current + delta, panel.group === 'roof' ? 0.95 : 1.3, true);
+    rotateShortWay(c, SIDE_AZIMUTH[panel.side], panel.group === 'roof' ? 0.95 : 1.3);
     // panelId is intentionally read from the latest render only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nonce]);
+
+  useEffect(() => {
+    const c = controls.current;
+    if (!c || camera.nonce === 0) return;
+    const p = PRESETS[camera.preset];
+    rotateShortWay(c, p.azimuth, p.polar);
+  }, [camera, controls]);
+  return null;
+}
+
+/** Re-frames the product when the canvas changes size (layout switches, PiP, rotation). */
+function FitOnResize({ refit }: { refit: () => void }) {
+  const size = useThree((s) => s.size);
+  useEffect(() => {
+    const t = setTimeout(refit, 60);
+    return () => clearTimeout(t);
+  }, [size.width, size.height, refit]);
   return null;
 }
 
 /** Registers the snapshot API used by the PDF / cart preview. */
-function CaptureBridge({ controls }: { controls: React.RefObject<CameraControls | null> }) {
+function CaptureBridge({ controls }: { controls: ControlsRef }) {
   const { gl, scene, invalidate } = useThree();
   useEffect(() => {
     viewerBridge.register({
@@ -47,15 +79,17 @@ function CaptureBridge({ controls }: { controls: React.RefObject<CameraControls 
         const target = new Vector3();
         c?.getTarget(target);
         const distance = c?.distance ?? 8;
-        const cam = new PerspectiveCamera(35, width / height, 0.1, 200);
+        const cam = new PerspectiveCamera(32, width / height, 0.1, 200);
         const prevRatio = gl.getPixelRatio();
         const prevSize = gl.getSize(new Vector2());
+        const prevBg = scene.background;
         const out: Partial<Record<ViewName, string>> = {};
+        scene.background = STUDIO_BG; // the live canvas is transparent; JPEG needs a backdrop
         gl.setPixelRatio(1);
         gl.setSize(width, height, false);
         for (const v of views) {
           const { azimuth, polar } = VIEW_ANGLES[v];
-          const r = distance * 1.05;
+          const r = distance * 1.08;
           cam.position.set(
             target.x + r * Math.sin(polar) * Math.sin(azimuth),
             target.y + r * Math.cos(polar),
@@ -63,8 +97,9 @@ function CaptureBridge({ controls }: { controls: React.RefObject<CameraControls 
           );
           cam.lookAt(target);
           gl.render(scene, cam);
-          out[v] = gl.domElement.toDataURL('image/jpeg', 0.9);
+          out[v] = gl.domElement.toDataURL('image/jpeg', 0.92);
         }
+        scene.background = prevBg;
         gl.setPixelRatio(prevRatio);
         gl.setSize(prevSize.x, prevSize.y, false);
         invalidate();
@@ -81,14 +116,16 @@ function LoadingOverlay() {
   const { active, progress } = useProgress();
   if (!active) return null;
   return (
-    <div className="viewer-loader center" role="status">
-      <span className="spinner" /> Loading 3D model… {Math.round(progress)}%
+    <div className="viewer-loader" role="status">
+      <span className="spinner" />
+      <span>Preparing your canopy… {Math.round(progress)}%</span>
     </div>
   );
 }
 
 export function Viewer3D() {
   const controls = useRef<CameraControls | null>(null);
+  const sphereRef = useRef<Sphere | null>(null);
   const product = useConfigurator((s) => s.product);
 
   // Warm the cache for the other sizes once the first model is on screen.
@@ -98,48 +135,81 @@ export function Viewer3D() {
     return () => window.clearTimeout(id);
   }, [product]);
 
-  const frameModel = useCallback((sphere: Sphere) => {
+  const refit = useCallback(() => {
     const c = controls.current;
-    if (!c) return;
+    const sphere = sphereRef.current;
+    if (!c || !sphere) return;
     // Fit the bounding sphere into the narrower of the two fields of view,
-    // so portrait (mobile) viewports frame the product as well as desktop.
+    // so portrait phones, the PiP inset and wide desktops all frame well.
     const cam = c.camera as PerspectiveCamera;
     const vFov = (cam.fov * Math.PI) / 180;
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * cam.aspect);
-    const distance = (sphere.radius * 0.8) / Math.sin(Math.min(vFov, hFov) / 2);
-    c.minDistance = sphere.radius * 1.3;
+    const distance = (sphere.radius * 0.82) / Math.sin(Math.min(vFov, hFov) / 2);
+    c.minDistance = sphere.radius * 1.2;
     c.maxDistance = Math.max(distance * 2, sphere.radius * 6);
-    c.setTarget(0, sphere.center.y * 0.85, 0, true);
+    c.setTarget(0, sphere.center.y * 0.82, 0, true);
     c.dollyTo(distance, true);
   }, []);
 
+  const frameModel = useCallback(
+    (sphere: Sphere) => {
+      sphereRef.current = sphere;
+      refit();
+    },
+    [refit],
+  );
+
   return (
     <>
-    <Canvas
-      frameloop="demand"
-      dpr={[1, 2]}
-      shadows="percentage"
-      camera={{ position: [5, 3.2, 7], fov: 35, near: 0.1, far: 200 }}
-      gl={{ antialias: true }}
-      className="viewer-canvas"
-    >
-      <color attach="background" args={['#eef0f3']} />
-      <hemisphereLight args={['#ffffff', '#c9ced6', 0.7]} />
-      <directionalLight position={[4, 8, 5]} intensity={1.4} castShadow shadow-mapSize={[1024, 1024]} />
-      <Environment resolution={128}>
-        <Lightformer intensity={2} position={[0, 5, 5]} scale={[10, 5, 1]} />
-        <Lightformer intensity={1} position={[-6, 2, -4]} rotation-y={Math.PI / 2} scale={[10, 3, 1]} />
-        <Lightformer intensity={1} position={[6, 2, -2]} rotation-y={-Math.PI / 2} scale={[10, 3, 1]} />
-      </Environment>
-      <Suspense fallback={null}>
-        <ProductModel onBounds={frameModel} />
-      </Suspense>
-      <ContactShadows position={[0, 0.001, 0]} opacity={0.4} scale={14} blur={2.2} far={4} resolution={512} />
-      <CameraControls ref={controls} makeDefault maxPolarAngle={Math.PI / 2 - 0.05} smoothTime={0.35} />
-      <CameraFocus controls={controls} />
-      <CaptureBridge controls={controls} />
-    </Canvas>
-    <LoadingOverlay />
+      <Canvas
+        frameloop="demand"
+        dpr={[1, 2]}
+        shadows="percentage"
+        camera={{ position: [5.5, 3, 7.5], fov: 32, near: 0.1, far: 200 }}
+        gl={{ antialias: true, alpha: true, toneMappingExposure: 0.92 }}
+        className="viewer-canvas"
+      >
+        <hemisphereLight args={['#ffffff', '#cfc9bf', 0.3]} />
+        <directionalLight
+          position={[5, 9, 6]}
+          intensity={1.35}
+          castShadow
+          shadow-mapSize={[2048, 2048]}
+          shadow-radius={8}
+          shadow-bias={-0.0004}
+          shadow-camera-left={-7}
+          shadow-camera-right={7}
+          shadow-camera-top={7}
+          shadow-camera-bottom={-7}
+        />
+        <directionalLight position={[-6, 4, -5]} intensity={0.3} color="#e8eeff" />
+        <Environment resolution={256}>
+          {/* Soft studio: large overhead key, two strip lights, warm floor bounce */}
+          <Lightformer intensity={1.4} position={[0, 8, 3]} rotation-x={Math.PI / 2} scale={[14, 8, 1]} />
+          <Lightformer intensity={0.8} position={[-7, 3, 2]} rotation-y={Math.PI / 2} scale={[12, 2.5, 1]} />
+          <Lightformer intensity={0.8} position={[7, 3, -2]} rotation-y={-Math.PI / 2} scale={[12, 2.5, 1]} />
+          <Lightformer intensity={0.5} color="#fff3e0" position={[0, -2, 0]} rotation-x={-Math.PI / 2} scale={[20, 20, 1]} />
+        </Environment>
+        <Suspense fallback={null}>
+          <ProductModel onBounds={frameModel} />
+        </Suspense>
+        <mesh rotation-x={-Math.PI / 2} position={[0, 0.0005, 0]} receiveShadow>
+          <circleGeometry args={[9, 64]} />
+          <shadowMaterial transparent opacity={0.16} />
+        </mesh>
+        <ContactShadows position={[0, 0.001, 0]} opacity={0.5} scale={16} blur={2.6} far={5} resolution={512} color="#2b2620" />
+        <CameraControls
+          ref={controls}
+          makeDefault
+          maxPolarAngle={Math.PI / 2 - 0.04}
+          smoothTime={0.4}
+          dollySpeed={0.6}
+        />
+        <CameraDirector controls={controls} />
+        <FitOnResize refit={refit} />
+        <CaptureBridge controls={controls} />
+      </Canvas>
+      <LoadingOverlay />
     </>
   );
 }
