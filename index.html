@@ -6,7 +6,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Design a custom printed canopy tent in 2D and 3D." />
     <link rel="preload" href="./models/tent-8x8.glb" as="fetch" crossorigin />
+    <meta name="theme-color" content="#f3f2ee" />
     <title>Tendra · Logo Canopy Tent Configurator</title>
+    <script>
+      // Theme before first paint (same rules as src/ui/theme.ts): ?theme= → saved → OS.
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search).get('theme');
+          var s = localStorage.getItem('tendra-theme');
+          var ok = function (v) { return v === 'light' || v === 'dark'; };
+          document.documentElement.dataset.theme = ok(q) ? q : ok(s) ? s : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <!-- Dark first frame until the GSAP preloader mounts (avoids a light flash). -->

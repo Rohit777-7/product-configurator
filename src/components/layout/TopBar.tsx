@@ -1,8 +1,9 @@
-import { BadgeCheck, Check, Redo2, RotateCcw, Share2, Undo2 } from 'lucide-react';
+import { BadgeCheck, Check, Moon, Redo2, RotateCcw, Share2, Sun, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { optionLabel } from '../../core/configuration';
 import { useConfigurator, useConfiguratorStore } from '../../core/store';
 import { BRAND } from '../../brand';
+import { useTheme } from '../../ui/theme';
 import { services } from '../../services';
 import { BrandMark } from '../BrandMark';
 
@@ -29,6 +30,27 @@ function ShareButton() {
     >
       {copied ? <Check size={16} /> : <Share2 size={16} />}
       <span className="hide-compact">{copied ? 'Link copied' : 'Share'}</span>
+    </button>
+  );
+}
+
+function ThemeToggle() {
+  const theme = useTheme((s) => s.theme);
+  const toggle = useTheme((s) => s.toggle);
+  const dark = theme === 'dark';
+  return (
+    <button
+      type="button"
+      className={`theme-toggle${dark ? ' is-dark' : ''}`}
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        toggle({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+      }}
+      aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+      title={dark ? 'Light mode' : 'Dark mode'}
+    >
+      <Sun size={17} className="theme-icon theme-sun" aria-hidden />
+      <Moon size={16} className="theme-icon theme-moon" aria-hidden />
     </button>
   );
 }
@@ -89,6 +111,7 @@ export function TopBar() {
             <RotateCcw size={16} />
           </button>
         </div>
+        <ThemeToggle />
         <ShareButton />
       </div>
     </header>

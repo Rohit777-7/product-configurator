@@ -6,6 +6,7 @@ import { useCheckout } from '../hooks/useCheckout';
 import { useQuote } from '../hooks/useQuote';
 import { services } from '../services';
 import { isEmbedded, postToParent, startEmbedBridge } from '../services/embedBridge';
+import { useTheme } from '../ui/theme';
 import { SPLIT_QUERY, useMediaQuery, useUi, WIDE_QUERY } from '../ui/uiStore';
 import { CartModal } from './CartModal';
 import { CheckoutBar } from './layout/CheckoutBar';
@@ -80,6 +81,7 @@ export function Configurator() {
     () =>
       startEmbedBridge((cmd) => {
         if (cmd.type === 'set-option') store.getState().setOption(cmd.groupId, cmd.valueId);
+        else useTheme.getState().setTheme(cmd.theme);
       }),
     [store],
   );

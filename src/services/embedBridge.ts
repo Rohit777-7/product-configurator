@@ -2,6 +2,7 @@
  * iframe embedding protocol.
  *
  * Host page → configurator:  { source, type: 'set-option', groupId, valueId }
+ *                             { source, type: 'set-theme', theme: 'light' | 'dark' }
  *                             { source, type: 'add-to-cart:result', requestId, ok, message }
  * Configurator → host page:  { source, type: 'ready' | 'resize' | 'quote' | 'add-to-cart', … }
  *
@@ -26,7 +27,9 @@ export function postToParent(type: string, payload: Record<string, unknown> = {}
   window.parent.postMessage({ source: EMBED_SOURCE, type, ...payload }, parentOrigin());
 }
 
-export type HostCommand = { type: 'set-option'; groupId: string; valueId: string };
+export type HostCommand =
+  | { type: 'set-option'; groupId: string; valueId: string }
+  | { type: 'set-theme'; theme: 'light' | 'dark' };
 
 /** Starts auto-resize reporting and listens for host commands. Returns a disposer. */
 export function startEmbedBridge(onCommand: (cmd: HostCommand) => void): () => void {
@@ -42,6 +45,8 @@ export function startEmbedBridge(onCommand: (cmd: HostCommand) => void): () => v
     if (data?.source !== EMBED_SOURCE) return;
     if (data.type === 'set-option' && typeof data.groupId === 'string' && typeof data.valueId === 'string') {
       onCommand({ type: 'set-option', groupId: data.groupId, valueId: data.valueId });
+    } else if (data.type === 'set-theme' && (data.theme === 'light' || data.theme === 'dark')) {
+      onCommand({ type: 'set-theme', theme: data.theme });
     }
   };
   window.addEventListener('message', onMessage);

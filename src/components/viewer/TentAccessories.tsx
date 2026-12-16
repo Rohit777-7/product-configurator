@@ -146,9 +146,11 @@ function CarryBag({ kit, frame, visible }: { kit: AccessoryKit; frame: FrameGeom
   const H = span * 0.085;
   const wheelR = H * 0.3;
   return (
+    // Always outside: parallel to the right side, a clear gap beyond the
+    // legs, walls and leg weights (its inner edge is ~0.2 × span out).
     <group
-      position={[frame.centerX + frame.halfX + span * 0.13, frame.groundY, frame.centerZ - frame.halfZ * 0.32]}
-      rotation-y={-0.14}
+      position={[frame.centerX + frame.halfX + span * 0.26, frame.groundY, frame.centerZ - frame.halfZ * 0.2]}
+      rotation-y={0.06}
     >
       <group ref={ref} scale={0.001}>
         <RoundedBox args={[W, H, L]} radius={H * 0.32} smoothness={4} position-y={H / 2 + wheelR * 0.35} castShadow receiveShadow>
