@@ -1,5 +1,6 @@
-import { Check, Redo2, RotateCcw, Share2, Undo2 } from 'lucide-react';
+import { BadgeCheck, Check, Redo2, RotateCcw, Share2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
+import { optionLabel } from '../../core/configuration';
 import { useConfigurator, useConfiguratorStore } from '../../core/store';
 import { BRAND } from '../../brand';
 import { services } from '../../services';
@@ -20,7 +21,12 @@ function ShareButton() {
     }
   };
   return (
-    <button type="button" className="btn btn-ghost btn-icon-text" onClick={onClick} title="Save and copy a share link">
+    <button
+      type="button"
+      className={`btn topbar-share${copied ? ' is-done' : ''}`}
+      onClick={onClick}
+      title="Save and copy a share link"
+    >
       {copied ? <Check size={16} /> : <Share2 size={16} />}
       <span className="hide-compact">{copied ? 'Link copied' : 'Share'}</span>
     </button>
@@ -29,41 +35,60 @@ function ShareButton() {
 
 export function TopBar() {
   const product = useConfigurator((s) => s.product);
+  const options = useConfigurator((s) => s.config.options);
   const canUndo = useConfigurator((s) => s.past.length > 0);
   const canRedo = useConfigurator((s) => s.future.length > 0);
   const undo = useConfigurator((s) => s.undo);
   const redo = useConfigurator((s) => s.redo);
   const reset = useConfigurator((s) => s.reset);
+  // The tagline doubles as the trust strip: "a · b · c" → three chips.
+  const highlights = product.tagline.split('·').map((t) => t.trim()).filter(Boolean)
+    .map((t) => t.charAt(0).toUpperCase() + t.slice(1));
+  const model = optionLabel(product, product.modelOption, options[product.modelOption]);
 
   return (
     <header className="topbar">
       <div className="brand">
         <BrandMark className="brand-mark" />
         <div className="brand-text">
-          <h1>
-            <span className="brand-name">{BRAND.name}</span>
-            <span className="brand-product">{product.name}</span>
-          </h1>
-          <p className="hide-compact">{product.tagline}</p>
+          <h1 className="brand-name">{BRAND.name}</h1>
+          <p className="brand-descriptor">{BRAND.descriptor}</p>
+        </div>
+        <div className="brand-product" title={product.tagline}>
+          <span className="brand-product-dot" aria-hidden />
+          <span className="brand-product-name">{product.name}</span>
+          <span className="brand-product-size">{model}</span>
         </div>
       </div>
+
+      <ul className="topbar-highlights" aria-label="Included">
+        {highlights.map((h) => (
+          <li key={h}>
+            <BadgeCheck size={14} aria-hidden />
+            {h}
+          </li>
+        ))}
+      </ul>
+
       <div className="topbar-actions">
-        <button type="button" className="icon-btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
-          <Undo2 size={18} />
-        </button>
-        <button type="button" className="icon-btn" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
-          <Redo2 size={18} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => window.confirm('Start over with the default design?') && reset()}
-          title="Start over"
-          aria-label="Start over"
-        >
-          <RotateCcw size={17} />
-        </button>
-        <span className="divider" />
+        <div className="history" role="group" aria-label="History">
+          <button type="button" className="icon-btn" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
+            <Undo2 size={17} />
+          </button>
+          <button type="button" className="icon-btn" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+            <Redo2 size={17} />
+          </button>
+          <span className="history-sep" aria-hidden />
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => window.confirm('Start over with the default design?') && reset()}
+            title="Start over"
+            aria-label="Start over"
+          >
+            <RotateCcw size={16} />
+          </button>
+        </div>
         <ShareButton />
       </div>
     </header>
