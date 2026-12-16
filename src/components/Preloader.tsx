@@ -1,6 +1,9 @@
 import gsap from 'gsap';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { ArrowRight, Maximize2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BRAND, MARK } from '../brand';
+import { isEmbedded } from '../services/embedBridge';
+import { canFullscreen, enterFullscreen } from '../ui/fullscreen';
 import { loadPercent, useLoadProgress } from '../ui/loadProgress';
 
 const MIN_VISIBLE_S = 2.6;
@@ -36,11 +39,17 @@ function rollColumn(col: HTMLElement, from: number, to: number) {
  *  • the wordmark rises letter by letter, the logo tile fills with real
  *    loading progress, an odometer counts it, phases tick off;
  *  • a soft light follows the cursor over a slow outlined marquee;
- *  • on completion the type exits upward, the logo flies into its place
- *    in the top bar and five shutters lift to reveal the studio.
+ *  • when loaded, an "Enter studio" call to action appears: its click is the
+ *    user gesture browsers require to open full screen (skipped where full
+ *    screen is unavailable, e.g. iPhone Safari or an iframe);
+ *  • on entering the type exits upward, the logo flies into its place in
+ *    the top bar and five shutters lift to reveal the studio.
  */
 export function Preloader() {
   const [done, setDone] = useState(false);
+  /** Loaded and waiting for the visitor to enter. */
+  const [gate, setGate] = useState(false);
+  const exitRef = useRef<() => void>(() => {});
   const root = useRef<HTMLDivElement>(null);
   const logo = useRef<SVGSVGElement>(null);
   const fill = useRef<SVGRectElement>(null);
@@ -152,6 +161,13 @@ export function Preloader() {
           .fromTo(app, { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 1, stagger: 0.08, ease: 'expo.out' }, '<0.45');
       };
 
+      exitRef.current = exit;
+      const ready = () => {
+        // Full screen needs a click, so offer one; otherwise just go in.
+        if (canFullscreen() && !isEmbedded()) setGate(true);
+        else exit();
+      };
+
       // Ease the counter towards the latest real progress; exit at 100.
       const follow = () => {
         const target = loadPercent(useLoadProgress.getState());
@@ -164,7 +180,7 @@ export function Preloader() {
           onComplete: () => {
             if (target < 100) return;
             const wait = Math.max(0.15, MIN_VISIBLE_S - (performance.now() - started) / 1000, intro.duration() - intro.time());
-            gsap.delayedCall(reduced ? 0 : wait, exit);
+            gsap.delayedCall(reduced ? 0 : wait, ready);
           },
         });
       };
@@ -180,6 +196,38 @@ export function Preloader() {
       ctx.revert();
     };
   }, []);
+
+  // The call to action rises in; Enter / Space work too.
+  useLayoutEffect(() => {
+    if (!gate || !root.current) return;
+    const ctx = gsap.context(() => {
+      gsap.from('.pl-enter > *', { y: 24, opacity: 0, duration: 0.9, stagger: 0.08, ease: 'expo.out' });
+      gsap.to('.pl-odometer', { opacity: 0.35, duration: 0.6 });
+    }, root.current);
+    root.current.querySelector<HTMLButtonElement>('.pl-enter-btn')?.focus({ preventScroll: true });
+    return () => ctx.revert();
+  }, [gate]);
+
+  const [entering, setEntering] = useState(false);
+  const enter = (fullscreen: boolean) => {
+    if (entering) return;
+    setEntering(true);
+    // requestFullscreen must run inside this gesture; reveal once the screen has resized.
+    const go = () => exitRef.current();
+    if (fullscreen) void enterFullscreen().then(go);
+    else go();
+  };
+  useEffect(() => {
+    if (!gate) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        enter(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   if (done) return null;
   return (
@@ -241,6 +289,18 @@ export function Preloader() {
               </span>
             ))}
           </h2>
+          {gate && (
+            <div className={`pl-enter${entering ? ' is-leaving' : ''}`}>
+              <button type="button" className="pl-enter-btn" onClick={() => enter(true)} disabled={entering}>
+                <Maximize2 size={16} aria-hidden />
+                <span>Enter studio</span>
+                <ArrowRight size={17} aria-hidden />
+              </button>
+              <button type="button" className="pl-enter-alt" onClick={() => enter(false)} disabled={entering}>
+                or continue in window
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="pl-bottom">

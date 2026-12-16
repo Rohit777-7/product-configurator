@@ -1,8 +1,9 @@
-import { BadgeCheck, Check, Moon, Redo2, RotateCcw, Share2, Sun, Undo2 } from 'lucide-react';
+import { BadgeCheck, Check, Maximize2, Minimize2, Moon, Redo2, RotateCcw, Share2, Sun, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { optionLabel } from '../../core/configuration';
 import { useConfigurator, useConfiguratorStore } from '../../core/store';
 import { BRAND } from '../../brand';
+import { canFullscreen, toggleFullscreen, useFullscreen } from '../../ui/fullscreen';
 import { useTheme } from '../../ui/theme';
 import { services } from '../../services';
 import { BrandMark } from '../BrandMark';
@@ -30,6 +31,22 @@ function ShareButton() {
     >
       {copied ? <Check size={16} /> : <Share2 size={16} />}
       <span className="hide-compact">{copied ? 'Link copied' : 'Share'}</span>
+    </button>
+  );
+}
+
+function FullscreenToggle() {
+  const on = useFullscreen();
+  if (!canFullscreen()) return null;
+  return (
+    <button
+      type="button"
+      className="round-btn fs-toggle"
+      onClick={toggleFullscreen}
+      aria-label={on ? 'Exit full screen' : 'Full screen'}
+      title={on ? 'Exit full screen (Esc)' : 'Full screen'}
+    >
+      {on ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
     </button>
   );
 }
@@ -111,6 +128,7 @@ export function TopBar() {
             <RotateCcw size={16} />
           </button>
         </div>
+        <FullscreenToggle />
         <ThemeToggle />
         <ShareButton />
       </div>
