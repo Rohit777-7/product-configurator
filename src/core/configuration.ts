@@ -10,6 +10,7 @@ import type {
   TextElement,
   UvPlacement,
 } from './types';
+import { wallLayout, type WallKind } from './walls';
 
 export const uid = (prefix = 'el'): string =>
   `${prefix}_${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-4)}`;
@@ -38,23 +39,65 @@ export function placementAspect(p: UvPlacement): number {
 
 export interface ArtboardSpec {
   panel: PanelDefinition;
-  placement: UvPlacement;
+  /** Where the panel sits in the model's print atlas; null for generated surfaces (walls). */
+  placement: UvPlacement | null;
   aspect: number;
   printWidthIn: number;
   printHeightIn: number;
 }
 
+/** Fallback wall shapes for variants without measurements. */
+const DEFAULT_WALL_ASPECT = { full: 1.6, half: 4 };
+
+/**
+ * The upright artboard of a panel. Wall panels take the shape of the wall
+ * hanging on their side, which depends on the add-ons (full or half wall).
+ */
 export function getArtboard(
   product: ProductDefinition,
   options: Record<string, string>,
   panelId: string,
+  addons: Configuration['addons'] = {},
 ): ArtboardSpec {
   const panel = product.panels.find((p) => p.id === panelId);
   if (!panel) throw new Error(`Unknown panel ${panelId}`);
-  const placement = getModelVariant(product, options).uv[panelId];
-  const aspect = placementAspect(placement);
+  const variant = getModelVariant(product, options);
   const printWidthIn = panel.printWidthIn * getPrintScale(product, options);
+  if (panel.surface === 'wall') {
+    const kind = wallKindOf(product, panel, addons) ?? 'full';
+    const aspect = (variant.wallAspect ?? DEFAULT_WALL_ASPECT)[kind];
+    return { panel, placement: null, aspect, printWidthIn, printHeightIn: printWidthIn / aspect };
+  }
+  const placement = variant.uv[panelId];
+  const aspect = placementAspect(placement);
   return { panel, placement, aspect, printWidthIn, printHeightIn: printWidthIn / aspect };
+}
+
+/** The wall hanging on a wall panel's side, if any. */
+export function wallKindOf(
+  product: ProductDefinition,
+  panel: PanelDefinition,
+  addons: Configuration['addons'],
+): WallKind | null {
+  if (panel.surface !== 'wall' || panel.side === 'top') return null;
+  return wallLayout(product, addons)[panel.side] ?? null;
+}
+
+/**
+ * Whether a panel is part of the product as configured. Model panels always
+ * are; a wall panel only while its side carries a wall.
+ */
+export function isPanelActive(
+  product: ProductDefinition,
+  panel: PanelDefinition,
+  addons: Configuration['addons'],
+): boolean {
+  return panel.surface !== 'wall' || wallKindOf(product, panel, addons) !== null;
+}
+
+/** The panels printed for this configuration (editor, pricing, cart, PDF). */
+export function activePanels(product: ProductDefinition, addons: Configuration['addons']): PanelDefinition[] {
+  return product.panels.filter((p) => isPanelActive(product, p, addons));
 }
 
 // ---------------------------------------------------------------------------
@@ -165,7 +208,7 @@ export function normalizeConfiguration(product: ProductDefinition, input: unknow
   for (const panel of product.panels) {
     const p = raw.panels?.[panel.id];
     if (p && typeof p.background === 'string' && Array.isArray(p.elements)) {
-      panels[panel.id] = repairStarter(product, panel, p, options);
+      panels[panel.id] = repairStarter(product, panel, p, options, addons);
     }
   }
   return {
@@ -193,7 +236,8 @@ export function toQuoteRequest(product: ProductDefinition, config: Configuration
     addons: config.addons,
     quantity: config.quantity,
     customization: {
-      panels: product.panels.map((panel) => {
+      // Only printed panels: a wall panel without a wall costs nothing.
+      panels: activePanels(product, config.addons).map((panel) => {
         const design = config.panels[panel.id];
         return {
           panelId: panel.id,
@@ -241,9 +285,10 @@ function repairStarter(
   panel: PanelDefinition,
   design: PanelDesign,
   options: Record<string, string>,
+  addons: Configuration['addons'],
 ): PanelDesign {
   if (!product.defaults.starter) return design;
-  const { aspect } = getArtboard(product, options, panel.id);
+  const { aspect } = getArtboard(product, options, panel.id, addons);
   const fresh = product.defaults.starter(panel, aspect);
   const els = design.elements;
   const same =
@@ -274,9 +319,14 @@ function repairStarter(
   };
 }
 
+/** What decides a panel's shape: the options (size → model) and add-ons (wall height). */
+export interface ShapeInputs {
+  options: Record<string, string>;
+  addons: Configuration['addons'];
+}
+
 /**
- * Keeps designs intact when an option changes a panel's shape (canopy size
- * swaps the UV layout, so the valance can get relatively shorter or longer).
+ * Re-lays one design out for a panel whose aspect changed from `from` to `to`.
  *
  * Elements are stored in panel fractions: x / image width as fractions of
  * the width, text size as a fraction of the height. Left alone, an aspect
@@ -285,48 +335,54 @@ function repairStarter(
  * widths are re-expressed for the new width), and if the design would then
  * run past the edge it is scaled down evenly to fit.
  */
+export function refitDesign(panel: PanelDefinition, design: PanelDesign, from: number, to: number): PanelDesign {
+  if (!design.elements.length || Math.abs(from - to) < 1e-6) return design;
+  const r = from / to;
+  let elements: DesignElement[] = design.elements.map((el) => ({
+    ...el,
+    x: 0.5 + (el.x - 0.5) * r,
+    ...(el.type === 'image' ? { width: el.width * r } : {}),
+  }));
+
+  // Horizontal extent (in width fractions). Text width is estimated – this
+  // only decides whether to shrink, so an approximation is enough.
+  const halfW = (el: DesignElement) => estimateHalfWidth(el, to);
+  const left = Math.min(...elements.map((el) => el.x - halfW(el)));
+  const right = Math.max(...elements.map((el) => el.x + halfW(el)));
+  const margin = panel.shape === 'rect' ? 0.04 : 0.12;
+  const room = 0.5 - margin;
+  const reach = Math.max(0.5 - left, right - 0.5);
+  if (reach > room) {
+    const k = room / reach;
+    elements = elements.map((el) => ({
+      ...el,
+      x: 0.5 + (el.x - 0.5) * k,
+      y: 0.5 + (el.y - 0.5) * k,
+      ...(el.type === 'image' ? { width: el.width * k } : { fontSize: el.fontSize * k }),
+    }));
+  }
+  return { ...design, elements };
+}
+
+/**
+ * Keeps designs intact when a change reshapes panels: the canopy size swaps
+ * the UV layout (a valance gets relatively shorter or longer), and trading a
+ * full wall for a half wall turns that wall's artboard into a wide strip.
+ */
 export function refitDesigns(
   product: ProductDefinition,
   panels: Configuration['panels'],
-  prevOptions: Record<string, string>,
-  nextOptions: Record<string, string>,
+  prev: ShapeInputs,
+  next: ShapeInputs,
 ): Configuration['panels'] {
   let changed = false;
   const out: Configuration['panels'] = {};
   for (const panel of product.panels) {
     const design = panels[panel.id];
-    const from = getArtboard(product, prevOptions, panel.id).aspect;
-    const to = getArtboard(product, nextOptions, panel.id).aspect;
-    if (!design?.elements.length || Math.abs(from - to) < 1e-6) {
-      out[panel.id] = design;
-      continue;
-    }
-    changed = true;
-    const r = from / to;
-    let elements: DesignElement[] = design.elements.map((el) => ({
-      ...el,
-      x: 0.5 + (el.x - 0.5) * r,
-      ...(el.type === 'image' ? { width: el.width * r } : {}),
-    }));
-
-    // Horizontal extent (in width fractions). Text width is estimated – this
-    // only decides whether to shrink, so an approximation is enough.
-    const halfW = (el: DesignElement) => estimateHalfWidth(el, to);
-    const left = Math.min(...elements.map((el) => el.x - halfW(el)));
-    const right = Math.max(...elements.map((el) => el.x + halfW(el)));
-    const margin = panel.shape === 'rect' ? 0.04 : 0.12;
-    const room = Math.min(0.5 - margin, 1 - margin - 0.5);
-    const reach = Math.max(0.5 - left, right - 0.5);
-    if (reach > room) {
-      const k = room / reach;
-      elements = elements.map((el) => ({
-        ...el,
-        x: 0.5 + (el.x - 0.5) * k,
-        y: 0.5 + (el.y - 0.5) * k,
-        ...(el.type === 'image' ? { width: el.width * k } : { fontSize: el.fontSize * k }),
-      }));
-    }
-    out[panel.id] = { ...design, elements };
+    const from = getArtboard(product, prev.options, panel.id, prev.addons).aspect;
+    const to = getArtboard(product, next.options, panel.id, next.addons).aspect;
+    out[panel.id] = design && refitDesign(panel, design, from, to);
+    if (out[panel.id] !== design) changed = true;
   }
   return changed ? out : panels;
 }

@@ -1564,6 +1564,34 @@ input[type='range'] {
   background: var(--surface);
   color: var(--ink);
 }
+.panel-group-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  background: transparent;
+  font-size: 12px;
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.panel-group-empty svg {
+  flex: none;
+  color: var(--brand);
+}
+.panel-group-empty strong {
+  color: var(--ink);
+}
+.panel-group-empty:hover {
+  border-style: solid;
+  border-color: var(--ink);
+  background: var(--surface-2);
+  color: var(--ink);
+}
 .dot {
   display: inline-block;
   width: 5px;

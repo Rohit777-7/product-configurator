@@ -27,6 +27,12 @@ export interface PanelDefinition {
    * Height follows the artboard aspect, which comes from the UV layout.
    */
   printWidthIn: number;
+  /**
+   * Printed on a generated side wall instead of the model's own print
+   * material. Such a panel only exists while its side carries a wall (see
+   * `wallLayout`); its artboard shape is the wall's (`ModelVariant.wallAspect`).
+   */
+  surface?: 'wall';
 }
 
 export interface PanelGroupDefinition {
@@ -57,6 +63,12 @@ export interface ModelVariant {
   /** Uniform scale applied to the scene (lets one mesh serve several sizes). */
   scale?: number;
   uv: Record<string, UvPlacement>;
+  /**
+   * Width / height of the generated full and half side walls, measured from
+   * the model's frame (leg spacing and eave height). Gives wall panels their
+   * artboard shape without loading the 3D model.
+   */
+  wallAspect?: { full: number; half: number };
 }
 
 /** Tint a named material of the model (e.g. frame colour). */

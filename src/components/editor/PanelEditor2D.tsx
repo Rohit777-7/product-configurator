@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { getArtboard } from '../../core/configuration';
+import { activePanels, getArtboard } from '../../core/configuration';
 import { drawPanel, measureElement, tracePanelPath, traceSafeArea } from '../../core/render/panelRenderer';
 import { useConfigurator, useConfiguratorStore } from '../../core/store';
 import type { DesignElement } from '../../core/types';
@@ -23,13 +23,14 @@ export function PanelEditor2D() {
   const store = useConfiguratorStore();
   const product = useConfigurator((s) => s.product);
   const options = useConfigurator((s) => s.config.options);
+  const addons = useConfigurator((s) => s.config.addons);
   const panelId = useConfigurator((s) => s.selection.panelId);
   const selectedId = useConfigurator((s) => s.selection.elementId);
   const design = useConfigurator((s) => s.config.panels[s.selection.panelId]);
   const assets = useConfigurator((s) => s.config.assets);
   const imageVersion = useImageVersion();
 
-  const art = getArtboard(product, options, panelId);
+  const art = getArtboard(product, options, panelId, addons);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -78,7 +79,7 @@ export function PanelEditor2D() {
   const update = store.getState().updateElement;
 
   const stepPanel = (dir: 1 | -1) => {
-    const ids = product.panels.map((p) => p.id);
+    const ids = activePanels(product, addons).map((p) => p.id);
     const next = ids[(ids.indexOf(panelId) + dir + ids.length) % ids.length];
     store.getState().selectPanel(next);
   };

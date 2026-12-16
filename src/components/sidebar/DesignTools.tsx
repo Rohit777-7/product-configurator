@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ACCEPTED_IMAGE_TYPES, fileToAsset } from '../../core/assets';
+import { activePanels } from '../../core/configuration';
 import { useConfigurator } from '../../core/store';
 import type { DesignElement, ImageElement, TextElement } from '../../core/types';
 import { useUi } from '../../ui/uiStore';
@@ -128,6 +129,7 @@ export function DesignTools() {
   const design = useConfigurator((s) => s.config.panels[s.selection.panelId]);
   const selectedId = useConfigurator((s) => s.selection.elementId);
   const assets = useConfigurator((s) => s.config.assets);
+  const addons = useConfigurator((s) => s.config.addons);
   const setBackground = useConfigurator((s) => s.setBackground);
   const addText = useConfigurator((s) => s.addText);
   const addImage = useConfigurator((s) => s.addImage);
@@ -140,6 +142,9 @@ export function DesignTools() {
   const [busy, setBusy] = useState(false);
 
   const panel = product.panels.find((p) => p.id === panelId)!;
+  // The hint counts printed panels; wider scopes also recolour walls that
+  // are not added yet, so they match once added.
+  const printed = activePanels(product, addons);
   const groupLabel = product.panelGroups.find((g) => g.id === panel.group)?.label.toLowerCase() ?? panel.group;
   const selected = design.elements.find((e) => e.id === selectedId) ?? null;
 
@@ -192,8 +197,8 @@ export function DesignTools() {
         {colorScope !== 'panel' && (
           <p className="scope-hint">
             {colorScope === 'all'
-              ? `Applies to all ${product.panels.length} panels`
-              : `Applies to all ${product.panels.filter((p) => p.group === panel.group).length} ${groupLabel} panels`}
+              ? `Applies to all ${printed.length} panels`
+              : `Applies to all ${printed.filter((p) => p.group === panel.group).length} ${groupLabel} panels`}
           </p>
         )}
       </div>

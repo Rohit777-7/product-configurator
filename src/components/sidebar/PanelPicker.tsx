@@ -1,9 +1,11 @@
+import { Plus } from 'lucide-react';
 import { memo, useEffect, useRef } from 'react';
-import { getArtboard } from '../../core/configuration';
+import { activePanels, getArtboard } from '../../core/configuration';
 import { drawPanel } from '../../core/render/panelRenderer';
 import { useConfigurator } from '../../core/store';
 import type { PanelDefinition } from '../../core/types';
 import { useImageVersion } from '../../hooks/useImageVersion';
+import { useGoToStep } from '../../ui/uiStore';
 
 const THUMB_H = 34;
 
@@ -14,8 +16,9 @@ const PanelThumb = memo(function PanelThumb({ panel }: { panel: PanelDefinition 
   const assets = useConfigurator((s) => s.config.assets);
   const product = useConfigurator((s) => s.product);
   const options = useConfigurator((s) => s.config.options);
+  const addons = useConfigurator((s) => s.config.addons);
   const imageVersion = useImageVersion();
-  const { aspect } = getArtboard(product, options, panel.id);
+  const { aspect } = getArtboard(product, options, panel.id, addons);
   const h = THUMB_H;
   const w = Math.min(92, Math.round(h * aspect));
   const hh = Math.round(w / aspect);
@@ -40,16 +43,34 @@ export function PanelPicker() {
   const selected = useConfigurator((s) => s.selection.panelId);
   const selectPanel = useConfigurator((s) => s.selectPanel);
   const panels = useConfigurator((s) => s.config.panels);
+  const addons = useConfigurator((s) => s.config.addons);
+  const goToStep = useGoToStep();
+  const printed = activePanels(product, addons);
 
   return (
     <div className="panel-picker">
-      {product.panelGroups.map((group) => (
-        <div key={group.id} className="panel-group">
-          <div className="panel-group-label">{group.label}</div>
-          <div className="panel-grid">
-            {product.panels
-              .filter((p) => p.group === group.id)
-              .map((p) => (
+      {product.panelGroups.map((group) => {
+        const inGroup = printed.filter((p) => p.group === group.id);
+        // A group of generated surfaces (side walls) with none added yet.
+        if (!inGroup.length) {
+          if (!product.panels.some((p) => p.group === group.id)) return null;
+          return (
+            <div key={group.id} className="panel-group">
+              <div className="panel-group-label">{group.label}</div>
+              <button type="button" className="panel-group-empty" onClick={() => goToStep('extras')}>
+                <Plus size={14} aria-hidden />
+                <span>
+                  Add a full or half wall in <strong>Extras</strong> to print on it
+                </span>
+              </button>
+            </div>
+          );
+        }
+        return (
+          <div key={group.id} className="panel-group">
+            <div className="panel-group-label">{group.label}</div>
+            <div className="panel-grid">
+              {inGroup.map((p) => (
                 <button
                   key={p.id}
                   type="button"
@@ -65,9 +86,10 @@ export function PanelPicker() {
                   </span>
                 </button>
               ))}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

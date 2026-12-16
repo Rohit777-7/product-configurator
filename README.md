@@ -22,9 +22,9 @@ npm run build      # type-check + production build into dist/
 
 | Requirement | Implementation |
 |---|---|
-| Customise sections independently | 8 panels (4 roof triangles, 4 valances). Each has its own background, text and logo layers. A background colour can go to one panel, its whole group (all roofs / all valances) or the whole tent in one step |
+| Customise sections independently | 8 panels (4 roof triangles, 4 valances), plus a printable panel for every side wall that is added. Each has its own background, text and logo layers. A background colour can go to one panel, its whole group (all roofs / valances / sidewalls) or the whole tent in one step |
 | Text, images, colours, positioning | Text (font, weight, italic, size, colour, outline, letter spacing), PNG/JPG/WEBP/SVG upload, layer order, drag / resize / rotate, centre snapping, keyboard nudging, undo/redo. Artwork refits itself when a size change alters a panel's proportions |
-| 2D editing + 3D preview, synchronised | The same renderer draws the 2D artboard and the 3D texture. Picking a panel in 2D turns the 3D camera to it. Clicking the 3D model selects the panel and element under the cursor. Side walls, leg weights and the roller bag appear on the model when added |
+| 2D editing + 3D preview, synchronised | The same renderer draws the 2D artboard and the 3D texture. Picking a panel in 2D turns the 3D camera to it. Clicking the 3D model (walls included) selects the panel and element under the cursor. Printed side walls, leg weights and the roller bag appear on the model when added |
 | Structured configuration | Versioned JSON `Configuration` (below), validated on load, auto-saved as a draft, shareable via `?config=<id>` |
 | Reusable architecture | The engine in `src/core` knows nothing about tents. A product is a `ProductDefinition` (data) |
 | Shopify + dynamic pricing | `PricingService` (mock API with server-side price logic) → `Quote` with Shopify variant IDs → `CartAdapter` (`/cart/add.js`, postMessage, or mock). A confirmation modal shows the line items, total, PDF and exact cart payload |
@@ -47,7 +47,7 @@ src/
 │  │  ├─ atlasRenderer.ts    composites all panels into the model's UV texture
 │  │  └─ imageCache.ts       shared decoded images
 │  ├─ hitTest.ts             3D UV → panel → element (for click-to-select)
-│  ├─ walls.ts               side-wall geometry from the measured frame
+│  ├─ walls.ts               which side carries which wall (from the add-on quantities)
 │  └─ pdf/
 │     ├─ productionPdf.ts    jsPDF production proof (lazy-loaded)
 │     └─ pdfImages.ts        logo, rounded preview cards, safe-area overlays, asset thumbnails
@@ -345,16 +345,31 @@ configuration and the renderer.
   - Primary buttons get a light sweep on hover.
   - Add-ons are cards with icons. When selected they show a live line-price chip taken from
     the quote.
-- **Side walls on the model.** The supplied GLBs have no walls, so they're generated.
-  - The engine measures the loaded model (legs from the frame material, eave height from the
-    bottom of the print mesh).
+- **Printed sidewalls.** The supplied GLBs have no walls, so they're generated, and each one
+  is a printable panel like the roof and valances.
   - Add-ons with `wall: 'full' | 'half'` hang draped fabric sheets between the legs, in this
     order: back, then left, then right, then front (`src/core/walls.ts`).
-  - Each wall is dyed with the background of the valance on the same side, and uses the
-    textile shader and selected finish.
+  - The viewer measures the loaded model (legs from the frame material, eave height from the
+    bottom of the print mesh) to size and place them.
+  - The product definition has one panel per side with `surface: 'wall'`. A wall panel exists
+    only while its side carries a wall (`activePanels`): it appears in the panel picker, the
+    2D editor, the quote (a *Custom sidewall artwork* fee), the cart and the PDF only then.
+    With no walls added, the picker shows a link to the Extras step instead.
+  - **Shape:** a wall panel's artboard is the shape of the wall on that side, full or half.
+    Those shapes are measured from each GLB (`npm run measure:walls`) and stored per model
+    variant (`wallAspect`), so the 2D editor and the PDF know them without loading 3D.
+    Swapping a full wall for a half wall refits its artwork like a size change does.
+  - **3D:** each wall draws its panel with the same `drawPanel` as the editor into its own
+    texture, fitted to the sheet without stretching and facing outward. It uses the
+    textile shader and selected finish; a per-material UV scale keeps the weave the same
+    thread size as the canopy. Clicking a wall selects its panel and the element under the
+    pointer.
+  - Copying a design to other panels refits it for each panel's proportions, so a valance
+    lockup copied onto a wall stays inside the wall.
   - Half walls get a rail that follows the frame colour.
   - Walls unroll and roll up with GSAP.
-  - This works for any model variant without per-model data.
+  - The 3D walls work for any model variant. The only per-model data is the artboard shape
+    (`wallAspect`), and a variant without it falls back to a default shape.
 - **Accessories on the model** (`TentAccessories.tsx`). Add-ons declare an `accessory` kind in
   the product definition:
   - `leg-weights`: a filled weight bag at the foot of each leg, stacked one level per bag set
@@ -391,6 +406,8 @@ configuration and the renderer.
   - artboard geometry
   - the UV ↔ artboard round trip for every panel of every model
   - refitting artwork on a size change, and repairing a colliding starter design
+  - printed sidewalls: which exist, their full / half shapes, pricing, selection when a wall is
+    removed, refitting full → half, and copying a valance design onto a wall
   - background colour scopes (panel, group, whole tent)
 - Lint is clean with the React Compiler-aware `eslint-plugin-react-hooks`.
 - I verified the full flow in headless Chrome: upload, drag, 3D click-select, size change, PDF,
@@ -412,8 +429,8 @@ a Shopify app proxy work equally well. For a real store, set the env vars in `.e
   product) reuses the 8×8 mesh scaled ×1.25. A dedicated GLB would be one more `ModelVariant`.
   The 6.5×6.5 GLB was authored at the 5×5 footprint, so it gets a ×1.3 correction.
 - **Add-ons:** no meshes were supplied for walls or accessories, so they are generated in code
-  from the measured frame. Side walls take a solid colour (the matching valance's background)
-  rather than their own artwork; printable walls would be extra panels in the definition.
+  from the measured frame. Walls are flat printed sheets with soft folds. Doors, zips and
+  windows are not modelled.
 - **Full screen** isn't available on iPhone Safari or inside an iframe without
   `allow="fullscreen"`; there the studio simply opens in the window.
 - **Fonts:** a curated set of system fonts keeps the demo offline. Web fonts would need a

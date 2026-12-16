@@ -1,5 +1,5 @@
 import { ChevronDown, ClipboardCheck, FileDown, Package, Palette, Ruler } from 'lucide-react';
-import { optionLabel } from '../../core/configuration';
+import { activePanels, optionLabel } from '../../core/configuration';
 import { useConfigurator } from '../../core/store';
 import type { useCheckout } from '../../hooks/useCheckout';
 import type { QuoteState } from '../../hooks/useQuote';
@@ -77,7 +77,8 @@ export function StepTabs() {
 function Review({ quoteState, checkout }: { quoteState: QuoteState; checkout: ReturnType<typeof useCheckout> }) {
   const product = useConfigurator((s) => s.product);
   const config = useConfigurator((s) => s.config);
-  const customized = product.panels.filter((p) => config.panels[p.id].elements.length > 0).length;
+  const printed = activePanels(product, config.addons);
+  const customized = printed.filter((p) => config.panels[p.id].elements.length > 0).length;
   const addons = product.addons.filter((a) => config.addons[a.id] > 0);
   return (
     <div className="review">
@@ -91,7 +92,7 @@ function Review({ quoteState, checkout }: { quoteState: QuoteState; checkout: Re
         <div>
           <dt>Custom panels</dt>
           <dd>
-            {customized} of {product.panels.length}
+            {customized} of {printed.length}
           </dd>
         </div>
         <div>

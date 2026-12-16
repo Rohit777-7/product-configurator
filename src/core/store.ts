@@ -1,10 +1,14 @@
 import { createContext, useContext } from 'react';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import {
+  activePanels,
   cloneElement,
   createDefaultConfiguration,
   createImageElement,
   createTextElement,
+  getArtboard,
+  isPanelActive,
+  refitDesign,
   refitDesigns,
 } from './configuration';
 import type { Asset, Configuration, DesignElement, PanelDesign, ProductDefinition, TextElement } from './types';
@@ -80,6 +84,17 @@ export function createConfiguratorStore(product: ProductDefinition, initial?: Co
   return createStore<ConfiguratorState>()((set, get) => {
     const panelOf = () => get().selection.panelId;
 
+    /**
+     * A wall panel disappears with its wall (add-on removed, undo, reset…):
+     * move the selection to the first panel that still exists.
+     */
+    const keepSelectionValid = () => {
+      const { config, selection } = get();
+      const panel = product.panels.find((p) => p.id === selection.panelId);
+      if (panel && isPanelActive(product, panel, config.addons)) return;
+      set({ selection: { panelId: activePanels(product, config.addons)[0].id, elementId: null } });
+    };
+
     return {
       product,
       config: initial ?? createDefaultConfiguration(product),
@@ -92,10 +107,16 @@ export function createConfiguratorStore(product: ProductDefinition, initial?: Co
         commit(set, get, (c) => {
           const options = { ...c.options, [groupId]: valueId };
           // A new size can reshape the panels: keep every design's layout intact.
-          return { ...c, options, panels: refitDesigns(product, c.panels, c.options, options) };
+          return { ...c, options, panels: refitDesigns(product, c.panels, c, { options, addons: c.addons }) };
         }),
-      setAddon: (addonId, qty) =>
-        commit(set, get, (c) => ({ ...c, addons: { ...c.addons, [addonId]: Math.max(0, qty) } })),
+      setAddon: (addonId, qty) => {
+        commit(set, get, (c) => {
+          const addons = { ...c.addons, [addonId]: Math.max(0, qty) };
+          // Walls can change height (full ↔ half): refit their artwork too.
+          return { ...c, addons, panels: refitDesigns(product, c.panels, c, { options: c.options, addons }) };
+        });
+        keepSelectionValid();
+      },
       setQuantity: (qty) => commit(set, get, (c) => ({ ...c, quantity: Math.max(1, Math.min(999, qty || 1)) })),
 
       selectPanel: (panelId, opts) =>
@@ -178,6 +199,8 @@ export function createConfiguratorStore(product: ProductDefinition, initial?: Co
         const sourcePanel = product.panels.find((p) => p.id === source)!;
         commit(set, get, (c) => {
           const panels = { ...c.panels };
+          const aspectOf = (id: string) => getArtboard(product, c.options, id, c.addons).aspect;
+          const from = aspectOf(source);
           for (const panel of product.panels) {
             if (panel.id === source) continue;
             if (target === 'group' && panel.group !== sourcePanel.group) continue;
@@ -186,10 +209,12 @@ export function createConfiguratorStore(product: ProductDefinition, initial?: Co
               panels[panel.id] = { ...panels[panel.id], background: c.panels[source].background };
               continue;
             }
-            panels[panel.id] = {
+            const copy = {
               background: c.panels[source].background,
               elements: c.panels[source].elements.map((e) => cloneElement(e)),
             };
+            // Same shape, other proportions (valance → wall): keep the layout.
+            panels[panel.id] = refitDesign(panel, copy, from, aspectOf(panel.id));
           }
           return { ...c, panels };
         });
@@ -202,15 +227,23 @@ export function createConfiguratorStore(product: ProductDefinition, initial?: Co
         const prev = past[past.length - 1];
         if (!prev) return;
         set({ config: prev, past: past.slice(0, -1), future: [config, ...future] });
+        keepSelectionValid();
       },
       redo: () => {
         const { past, config, future } = get();
         const next = future[0];
         if (!next) return;
         set({ config: next, past: [...past, config], future: future.slice(1) });
+        keepSelectionValid();
       },
-      reset: () => commit(set, get, () => createDefaultConfiguration(product)),
-      replaceConfiguration: (config) => set({ config, past: [], future: [] }),
+      reset: () => {
+        commit(set, get, () => createDefaultConfiguration(product));
+        keepSelectionValid();
+      },
+      replaceConfiguration: (config) => {
+        set({ config, past: [], future: [] });
+        keepSelectionValid();
+      },
       markSaved: (id) => set((s) => ({ config: { ...s.config, id } })),
     };
   });

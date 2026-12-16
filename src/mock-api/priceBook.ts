@@ -53,6 +53,7 @@ export const priceBooks: Record<string, ProductPriceBook> = {
     customization: {
       roof: { label: 'Custom roof artwork', ...v(35, 44300001) },
       valance: { label: 'Custom valance artwork', ...v(15, 44300002) },
+      wall: { label: 'Custom sidewall artwork', ...v(25, 44300004) },
     },
     imagePrepress: { label: 'Logo prepress & colour match', ...v(10, 44300003) },
     addons: {

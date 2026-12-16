@@ -199,7 +199,7 @@ export function ProductModel({ onBounds }: Props) {
     const hit = uvToPanel(e.uv.x, e.uv.y, product.panels, variant);
     if (!hit) return;
     const { config } = store.getState();
-    const { aspect } = getArtboard(product, config.options, hit.panelId);
+    const { aspect } = getArtboard(product, config.options, hit.panelId, config.addons);
     const el = elementAt(config.panels[hit.panelId], hit.x, hit.y, aspect, config.assets);
     store.getState().selectPanel(hit.panelId, { focus: false, elementId: el?.id ?? null });
   };

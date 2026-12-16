@@ -1,4 +1,4 @@
-import { getArtboard, toPortableJson } from '../configuration';
+import { activePanels, getArtboard, toPortableJson, wallKindOf } from '../configuration';
 import { imageCache } from '../render/imageCache';
 import { measureElement } from '../render/panelRenderer';
 import { BRAND } from '../../brand';
@@ -219,8 +219,10 @@ export async function generateProductionPdf(input: ProductionPdfInput): Promise<
     const v = g.values.find((o) => o.id === config.options[g.id]);
     return { label: g.label, value: v?.label ?? config.options[g.id], swatch: v?.swatch };
   });
-  const customised = product.panels.filter((p) => config.panels[p.id].elements.length > 0).length;
-  spec.push({ label: 'Custom panels', value: `${customised} of ${product.panels.length}` });
+  // Only printed panels: a wall panel is part of the order while its wall is.
+  const printed = activePanels(product, config.addons);
+  const customised = printed.filter((p) => config.panels[p.id].elements.length > 0).length;
+  spec.push({ label: 'Custom panels', value: `${customised} of ${printed.length}` });
   for (const a of product.addons) {
     if (config.addons[a.id]) spec.push({ label: a.label, value: `${config.addons[a.id]} per tent` });
   }
@@ -373,6 +375,12 @@ export async function generateProductionPdf(input: ProductionPdfInput): Promise<
           e[2] + (e[2] === x ? inset : e[2] === x1 ? -inset : 0),
           e[3] + (e[3] === y0 ? inset : e[3] === y1 ? -inset : 0),
         );
+        // A side wall hangs between two legs: mark them.
+        if (panel.surface === 'wall') {
+          fill(BRAND_C);
+          doc.circle(e[0], e[1], 2.2, 'F');
+          doc.circle(e[2], e[3], 2.2, 'F');
+        }
       }
     }
     font(5, 'bold', FAINT);
@@ -450,9 +458,9 @@ export async function generateProductionPdf(input: ProductionPdfInput): Promise<
     };
   };
 
-  product.panels.forEach((panel, index) => {
+  printed.forEach((panel, index) => {
     const design = config.panels[panel.id];
-    const art = getArtboard(product, config.options, panel.id);
+    const art = getArtboard(product, config.options, panel.id, config.addons);
     const wide = art.aspect > 3;
 
     // Artwork box, with room on the left / bottom for dimension lines.
@@ -506,8 +514,10 @@ export async function generateProductionPdf(input: ProductionPdfInput): Promise<
     font(12, 'bold');
     doc.text(panel.label, M + 32, ay + 12);
     font(8, 'normal', MUTED);
+    const wall = wallKindOf(product, panel, config.addons);
+    const shape = wall ? `${cap(wall)} wall` : panel.shape === 'triangle' ? 'Triangle' : 'Rectangle';
     doc.text(
-      `${inches(art.printWidthIn)} × ${inches(art.printHeightIn)}   ·   ${panel.shape === 'triangle' ? 'Triangle' : 'Rectangle'}   ·   ${groupLabel(panel.group)}`,
+      `${inches(art.printWidthIn)} × ${inches(art.printHeightIn)}   ·   ${shape}   ·   ${groupLabel(panel.group)}`,
       PW - M,
       ay + 12,
       { align: 'right' },
@@ -563,7 +573,7 @@ export async function generateProductionPdf(input: ProductionPdfInput): Promise<
     for (const p of placed) p.c.draw(infoX + p.col * (colW + 10), infoY + p.top, colW);
 
     ay += blockH;
-    if (index < product.panels.length - 1) hair(M, ay - 12, PW - M, ay - 12, [238, 236, 232]);
+    if (index < printed.length - 1) hair(M, ay - 12, PW - M, ay - 12, [238, 236, 232]);
   });
 
   // Proof approval.

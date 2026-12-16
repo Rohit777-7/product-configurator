@@ -1,4 +1,4 @@
-import { optionLabel } from '../core/configuration';
+import { activePanels, optionLabel } from '../core/configuration';
 import type { Configuration, ProductDefinition, Quote } from '../core/types';
 import { EMBED_SOURCE, isEmbedded, parentOrigin } from './embedBridge';
 
@@ -48,7 +48,7 @@ export function buildCartPayload(
   quote: Quote,
   refs: CartReferences,
 ): CartPayload {
-  const customized = product.panels.filter((p) => config.panels[p.id].elements.length > 0);
+  const customized = activePanels(product, config.addons).filter((p) => config.panels[p.id].elements.length > 0);
   const visible: Record<string, string> = {};
   for (const group of product.optionGroups) {
     visible[group.label] = optionLabel(product, group.id, config.options[group.id]);

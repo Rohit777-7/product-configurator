@@ -1,5 +1,5 @@
 import gsap from 'gsap';
-import { Box3, Color, Vector3, Vector4, type MeshPhysicalMaterial, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
+import { Box3, Color, Vector2, Vector3, Vector4, type MeshPhysicalMaterial, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
 import type { FabricFinish, WeavePattern } from '../../core/types';
 
 /** Uniforms owned by the print atlas: the previous print and the sweep progress. */
@@ -34,6 +34,7 @@ uniform vec3 uOrigin;
 uniform float uRadius;
 uniform vec3 uGlow;
 uniform float uWeaveScale;
+uniform vec2 uWeaveUv;
 uniform float uWeaveStrength;
 uniform vec4 uWeaveMix;
 uniform float uRim;
@@ -112,7 +113,7 @@ vec2 fabricP = vec2( 0.0 );
 #endif
   diffuseColor *= sampledDiffuseColor;
 
-  fabricP = vMapUv * uWeaveScale;
+  fabricP = vMapUv * uWeaveUv * uWeaveScale;
   vec2 fabricW = fwidth( fabricP );
   // Fade the weave out before it becomes sub-pixel (no moiré at distance).
   fabricFade = 1.0 - smoothstep( 0.22, 0.7, max( fabricW.x, fabricW.y ) );
@@ -172,13 +173,18 @@ export class FabricSurface {
    * Extend a material with the textile shader. Materials that are not
    * mapped to the print atlas (e.g. generated side walls) opt out of the
    * print sweep but still follow the selected finish.
+   *
+   * `weaveUv` scales this material's map UVs into atlas units, so a wall
+   * printed from its own texture keeps the canopy's thread size. It is a
+   * per-material uniform: every material still shares one shader program.
    */
-  attach(material: MeshPhysicalMaterial, { sweep = true } = {}) {
+  attach(material: MeshPhysicalMaterial, { sweep = true, weaveUv = new Vector2(1, 1) } = {}) {
     this.materials.push(material);
     if (this.finish) Object.assign(material, pbrOf(this.finish));
     if (!sweep) material.defines = { ...material.defines, FABRIC_NO_SWEEP: '' };
+    const own = { uWeaveUv: { value: weaveUv } };
     material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-      Object.assign(shader.uniforms, this.uniforms);
+      Object.assign(shader.uniforms, this.uniforms, own);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', VERTEX_HEAD)
         .replace('#include <project_vertex>', VERTEX_WORLD);
@@ -189,7 +195,7 @@ export class FabricSurface {
         .replace('#include <normal_fragment_maps>', FRAGMENT_NORMAL)
         .replace('#include <emissivemap_fragment>', FRAGMENT_EMISSIVE);
     };
-    material.customProgramCacheKey = () => (sweep ? 'fabric-surface-v1' : 'fabric-surface-v1-nosweep');
+    material.customProgramCacheKey = () => (sweep ? 'fabric-surface-v2' : 'fabric-surface-v2-nosweep');
   }
 
   detach(material: MeshPhysicalMaterial) {

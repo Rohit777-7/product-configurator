@@ -3,6 +3,7 @@ import { canopyTent } from '../../products/canopy-tent/definition';
 import { calculateQuote } from '../../mock-api/pricingEngine';
 import { buildCartPayload } from '../../services/cart';
 import {
+  activePanels,
   createDefaultConfiguration,
   getArtboard,
   isStyleChange,
@@ -117,7 +118,7 @@ describe('configuration', () => {
 
   it('derives artboard aspect from the UV placement and print width from size', () => {
     const art = getArtboard(product, { ...product.defaults.options, size: '5x5' }, 'valance-left');
-    expect(art.aspect).toBeCloseTo(placementAspect(art.placement));
+    expect(art.aspect).toBeCloseTo(placementAspect(art.placement!));
     expect(art.aspect).toBeGreaterThan(3); // a valance is a long strip, even when rotated in UV space
     expect(art.printWidthIn).toBe(60);
   });
@@ -142,7 +143,8 @@ describe('UV ↔ artboard mapping', () => {
 
   for (const variantId of Object.keys(product.modelVariants)) {
     it(`round-trips every panel of the ${variantId} layout`, () => {
-      for (const panel of product.panels) {
+      // Panels on the model's print material (walls are generated surfaces).
+      for (const panel of product.panels.filter((p) => !p.surface)) {
         const { u, v } = toUv(panel.id, variantId, 0.5, 0.75);
         const hit = uvToPanel(u, v, product.panels, product.modelVariants[variantId]);
         expect(hit?.panelId).toBe(panel.id);
@@ -188,6 +190,79 @@ describe('side walls', () => {
   });
 });
 
+describe('printed sidewalls', () => {
+  const walls = (addons: Record<string, number>) =>
+    activePanels(product, addons)
+      .filter((p) => p.surface === 'wall')
+      .map((p) => p.id)
+      .sort();
+
+  it('exist as panels only while their side has a wall', () => {
+    expect(walls({})).toEqual([]);
+    expect(walls({ 'full-wall': 1, 'half-wall': 1 })).toEqual(['wall-back', 'wall-left']);
+    expect(activePanels(product, {})).toHaveLength(8);
+  });
+
+  it('take the measured shape of a full or a half wall', () => {
+    const options = product.defaults.options;
+    const full = getArtboard(product, options, 'wall-back', { 'full-wall': 1 });
+    const half = getArtboard(product, options, 'wall-back', { 'half-wall': 1 });
+    expect(full.placement).toBeNull();
+    expect(full.aspect).toBeCloseTo(1.94);
+    expect(half.aspect).toBeCloseTo(4.85);
+    expect(full.printWidthIn).toBe(120);
+    expect(half.printHeightIn).toBeLessThan(full.printHeightIn);
+  });
+
+  it('are priced, carted and selectable only when added', () => {
+    const store = createConfiguratorStore(product);
+    const priced = () =>
+      toQuoteRequest(product, store.getState().config)
+        .customization.panels.filter((p) => p.group === 'wall')
+        .map((p) => p.panelId);
+    expect(priced()).toEqual([]);
+
+    store.getState().setAddon('full-wall', 1);
+    expect(priced()).toEqual(['wall-back']);
+    const quote = calculateQuote(toQuoteRequest(product, store.getState().config));
+    expect(quote.lines.some((l) => l.code === 'custom:wall')).toBe(true);
+
+    // Removing the wall moves the selection off its panel.
+    store.getState().selectPanel('wall-back');
+    store.getState().setAddon('full-wall', 0);
+    expect(store.getState().selection.panelId).not.toBe('wall-back');
+    store.getState().undo();
+    store.getState().selectPanel('wall-back');
+    store.getState().undo();
+    expect(store.getState().selection.panelId).toBe(product.panels[0].id);
+  });
+
+  it('refit their artwork when a full wall becomes a half wall', () => {
+    const store = createConfiguratorStore(product);
+    store.getState().setAddon('full-wall', 1);
+    const [logoFull] = store.getState().config.panels['wall-back'].elements;
+    store.getState().setAddon('full-wall', 0);
+    store.getState().setAddon('half-wall', 1);
+    const [logoHalf] = store.getState().config.panels['wall-back'].elements;
+    if (logoFull.type !== 'image' || logoHalf.type !== 'image') throw new Error('unexpected starter');
+    // Same size relative to the wall height, so it is narrower in width fractions.
+    expect(logoHalf.width * 4.85).toBeCloseTo(logoFull.width * 1.94, 5);
+  });
+
+  it('copies a valance design onto a wall without running off its edges', () => {
+    const store = createConfiguratorStore(product);
+    store.getState().setAddon('full-wall', 1);
+    store.getState().selectPanel('valance-front');
+    store.getState().copyPanelDesignTo('all');
+    const wall = store.getState().config.panels['wall-back'];
+    for (const el of wall.elements) {
+      const half = el.type === 'image' ? el.width / 2 : 0;
+      expect(el.x - half).toBeGreaterThan(0);
+      expect(el.x + half).toBeLessThan(1);
+    }
+  });
+});
+
 describe('starter artwork', () => {
   it('opens every panel with the sample logo and brand name, inside the artboard', () => {
     const c = createDefaultConfiguration(product);
@@ -209,7 +284,7 @@ describe('refitDesigns', () => {
     const sizes = product.optionGroups.find((g) => g.id === 'size')!.values.map((v) => v.id);
     for (const size of sizes) {
       const options = { ...c.options, size };
-      const panels = refitDesigns(product, c.panels, c.options, options);
+      const panels = refitDesigns(product, c.panels, c, { options, addons: c.addons });
       const { aspect } = getArtboard(product, options, 'valance-front');
       const [logo, text] = panels['valance-front'].elements;
       if (logo.type !== 'image' || text.type !== 'text') throw new Error('unexpected starter');
@@ -224,7 +299,7 @@ describe('refitDesigns', () => {
 
   it('leaves panels untouched when the aspect does not change', () => {
     const c = createDefaultConfiguration(product);
-    expect(refitDesigns(product, c.panels, c.options, { ...c.options, fabric: 'vinyl' })).toBe(c.panels);
+    expect(refitDesigns(product, c.panels, c, { options: { ...c.options, fabric: 'vinyl' }, addons: c.addons })).toBe(c.panels);
   });
 
   it('shrinks a design that would run past the panel edge', () => {
@@ -238,7 +313,8 @@ describe('refitDesigns', () => {
         elements: [{ ...c.panels['valance-front'].elements[0], x: 0.06, width: 0.1 }],
       },
     };
-    const out = refitDesigns(product, panels, wide, narrow)['valance-front'].elements[0];
+    const out = refitDesigns(product, panels, { options: wide, addons: {} }, { options: narrow, addons: {} })['valance-front']
+      .elements[0];
     if (out.type !== 'image') throw new Error('unexpected');
     expect(out.x - out.width / 2).toBeGreaterThanOrEqual(0.04 - 1e-9);
   });

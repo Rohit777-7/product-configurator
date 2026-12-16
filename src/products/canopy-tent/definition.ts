@@ -104,6 +104,13 @@ const TRACKING = 0.14;
 const capsWidthEm = (text: string) => text.length * 0.7 + (text.length - 1) * TRACKING;
 
 function starterArtwork(panel: PanelDefinition, aspect: number): DesignElement[] {
+  if (panel.surface === 'wall') {
+    // Sidewall: a large badge over the wordmark, centred in the safe area.
+    return [
+      createImageElement(SAMPLE_LOGO.id, { name: 'Logo', width: 0.34 / aspect, x: 0.5, y: 0.4 }),
+      createTextElement({ name: 'Brand name', text: SAMPLE_NAME, y: 0.72, fontSize: 0.13, letterSpacing: TRACKING }),
+    ];
+  }
   if (panel.shape === 'triangle') {
     // Badge above a wide-tracked wordmark, inside the roof's print-safe area.
     return [
@@ -152,7 +159,24 @@ const layout8 = squareTentLayout({
   extent: { back: [0.2178, 0.7891], front: [0.2129, 0.7827], left: [0.2266, 0.7974], right: [0.228, 0.7993] },
 });
 
-const variant = (id: string, file: string, uv: Record<string, UvPlacement>, scale = 1): ModelVariant => ({
+/**
+ * Side-wall shapes (width / height), measured from each GLB the same way the
+ * viewer builds the walls: leg spacing over ground-to-eave height
+ * (`npm run measure:walls`, see README → Printed sidewalls).
+ */
+const WALLS = {
+  '5x5': { full: 1.54, half: 3.84 },
+  '6.5x6.5': { full: 1.67, half: 4.16 },
+  '8x8': { full: 1.94, half: 4.85 },
+};
+
+const variant = (
+  id: string,
+  file: string,
+  uv: Record<string, UvPlacement>,
+  wallAspect: ModelVariant['wallAspect'],
+  scale = 1,
+): ModelVariant => ({
   id,
   url: `${base}models/${file}`,
   printMaterial: 'fabric_Mat',
@@ -160,6 +184,7 @@ const variant = (id: string, file: string, uv: Record<string, UvPlacement>, scal
   frameMaterial: 'Metal_mat',
   scale,
   uv,
+  wallAspect,
 });
 
 export const canopyTent: ProductDefinition = {
@@ -168,13 +193,14 @@ export const canopyTent: ProductDefinition = {
   tagline: 'Dye-sublimation printed canopy · lifetime frame warranty · 2-day production',
   modelOption: 'size',
   modelVariants: {
-    '5x5': variant('5x5', 'tent-5x5.glb', layout5),
+    '5x5': variant('5x5', 'tent-5x5.glb', layout5, WALLS['5x5']),
     // This GLB was authored at the same footprint as the 5x5 one; scale to 6.5 ft.
-    '6.5x6.5': variant('6.5x6.5', 'tent-6_5x6_5.glb', layout65, 1.3),
-    '8x8': variant('8x8', 'tent-8x8.glb', layout8),
+    '6.5x6.5': variant('6.5x6.5', 'tent-6_5x6_5.glb', layout65, WALLS['6.5x6.5'], 1.3),
+    '8x8': variant('8x8', 'tent-8x8.glb', layout8, WALLS['8x8']),
     // No dedicated 10x10 mesh was supplied: reuse the 8x8 geometry and UVs,
-    // scaled up. A real 10x10 GLB would just be another entry here.
-    '10x10': variant('10x10', 'tent-8x8.glb', layout8, 1.25),
+    // scaled up (uniformly, so the wall shapes stay the same).
+    // A real 10x10 GLB would just be another entry here.
+    '10x10': variant('10x10', 'tent-8x8.glb', layout8, WALLS['8x8'], 1.25),
   },
   optionGroups: [
     {
@@ -245,14 +271,15 @@ export const canopyTent: ProductDefinition = {
     },
   ],
   addons: [
-    { id: 'full-wall', label: 'Full sidewall', description: 'Full-height wall in your canopy colour', maxQuantity: 3, wall: 'full' },
-    { id: 'half-wall', label: 'Half wall', description: 'Rail-height wall in your canopy colour', maxQuantity: 3, wall: 'half' },
+    { id: 'full-wall', label: 'Full sidewall', description: 'Full-height printed wall', maxQuantity: 3, wall: 'full' },
+    { id: 'half-wall', label: 'Half wall', description: 'Rail-height printed wall', maxQuantity: 3, wall: 'half' },
     { id: 'weights', label: 'Weight bags (set of 4)', description: 'Sand bags with velcro straps', maxQuantity: 4, accessory: 'leg-weights' },
     { id: 'roller-bag', label: 'Roller bag upgrade', description: 'Wheeled carry bag', maxQuantity: 1, accessory: 'carry-bag' },
   ],
   panelGroups: [
     { id: 'roof', label: 'Roof' },
     { id: 'valance', label: 'Valance' },
+    { id: 'wall', label: 'Sidewalls' },
   ],
   panels: [
     { id: 'roof-front', label: 'Front roof', group: 'roof', side: 'front', shape: 'triangle', printWidthIn: 120 },
@@ -263,6 +290,11 @@ export const canopyTent: ProductDefinition = {
     { id: 'valance-right', label: 'Right valance', group: 'valance', side: 'right', shape: 'rect', printWidthIn: 120 },
     { id: 'valance-back', label: 'Back valance', group: 'valance', side: 'back', shape: 'rect', printWidthIn: 120 },
     { id: 'valance-left', label: 'Left valance', group: 'valance', side: 'left', shape: 'rect', printWidthIn: 120 },
+    // Printed on generated walls; each exists only while its side has a wall.
+    { id: 'wall-front', label: 'Front sidewall', group: 'wall', side: 'front', shape: 'rect', printWidthIn: 120, surface: 'wall' },
+    { id: 'wall-right', label: 'Right sidewall', group: 'wall', side: 'right', shape: 'rect', printWidthIn: 120, surface: 'wall' },
+    { id: 'wall-back', label: 'Back sidewall', group: 'wall', side: 'back', shape: 'rect', printWidthIn: 120, surface: 'wall' },
+    { id: 'wall-left', label: 'Left sidewall', group: 'wall', side: 'left', shape: 'rect', printWidthIn: 120, surface: 'wall' },
   ],
   atlasResolution: 2048,
   palette: [
