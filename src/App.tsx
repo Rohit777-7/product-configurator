@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { installRipple } from './ui/ripple';
 import { normalizeConfiguration } from './core/configuration';
 import { ConfiguratorContext, createConfiguratorStore } from './core/store';
 import { getProduct } from './products/registry';
@@ -26,6 +27,8 @@ export default function App() {
     const initial = params.has('fresh') ? undefined : normalizeConfiguration(product, loadDraft(product.id));
     return createConfiguratorStore(product, initial);
   });
+
+  useEffect(() => installRipple(), []);
 
   return (
     <ConfiguratorContext.Provider value={store}>

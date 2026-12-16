@@ -272,10 +272,20 @@ configuration and the renderer.
   - All motion respects `prefers-reduced-motion`.
 - **Preloader** (`src/components/Preloader.tsx`):
   - A line-art tent draws itself.
-  - The 000–100 counter tracks *real* progress: the viewer chunk, then the GLB and texture
-    loading manager, then the first model on screen. This comes through a tiny store, so the
-    main bundle doesn't need drei.
-  - When loading finishes, the tent "prints" blue, the curtain lifts and the UI staggers in.
+  - Its canopy is "dye-printed" from the hem upward behind a glowing print-head line.
+  - The 000–100 counter and the checklist track *real* progress: the viewer chunk, then the
+    GLB and texture loading manager, then the first model on screen. This comes through a tiny
+    store, so the main bundle doesn't need drei.
+  - At 100 % the content lifts away, the two curtain halves part, and the UI staggers in.
+- **Interaction polish:**
+  - A GSAP ink ripple on every button, card and tab, from one document listener
+    (`src/ui/ripple.ts`).
+  - The step-tab pill glides between steps.
+  - Steppers roll their number in from the direction it moved.
+  - Option cards lift on hover and get a check badge when selected.
+  - Primary buttons get a light sweep on hover.
+  - Add-ons are cards with icons. When selected they show a live line-price chip taken from
+    the quote.
 - **Side walls on the model.** The supplied GLBs have no walls, so they're generated.
   - The engine measures the loaded model (legs from the frame material, eave height from the
     bottom of the print mesh).

@@ -1,24 +1,48 @@
+import { Luggage, Package, PanelBottom, RectangleVertical, Weight, type LucideIcon } from 'lucide-react';
 import { formatMoney } from '../../core/format';
+import type { Quote } from '../../core/types';
 import { useConfigurator } from '../../core/store';
 import type { QuoteState } from '../../hooks/useQuote';
 import { Field, Stepper } from '../ui/controls';
 
 
-export function Addons() {
+const ADDON_ICONS: Record<string, LucideIcon> = {
+  'full-wall': RectangleVertical,
+  'half-wall': PanelBottom,
+  weights: Weight,
+  'roller-bag': Luggage,
+};
+
+/** Add-ons as cards: icon, copy, live line price from the quote, quantity stepper. */
+export function Addons({ quote }: { quote: Quote | null }) {
   const product = useConfigurator((s) => s.product);
   const addons = useConfigurator((s) => s.config.addons);
   const setAddon = useConfigurator((s) => s.setAddon);
   return (
-    <div className="addons">
-      {product.addons.map((a) => (
-        <div key={a.id} className="addon">
-          <div>
-            <div className="addon-label">{a.label}</div>
-            <div className="muted small">{a.description}</div>
+    <div className="addon-grid">
+      {product.addons.map((a) => {
+        const qty = addons[a.id] ?? 0;
+        const line = quote?.lines.find((l) => l.code === `addon:${a.id}`);
+        const Icon = ADDON_ICONS[a.id] ?? Package;
+        return (
+          <div key={a.id} className={`addon-card${qty > 0 ? ' is-on' : ''}`}>
+            <span className="addon-icon" aria-hidden>
+              <Icon size={19} strokeWidth={1.8} />
+            </span>
+            <div className="addon-text">
+              <div className="addon-label">{a.label}</div>
+              <div className="addon-desc">{a.description}</div>
+              {qty > 0 && line && (
+                <span className="addon-price">
+                  {qty > 1 ? `${qty} × ${formatMoney(line.unitPrice, quote!.currency)} = ` : '+'}
+                  {formatMoney(line.total, quote!.currency)}
+                </span>
+              )}
+            </div>
+            <Stepper label={a.label} value={qty} max={a.maxQuantity} onChange={(v) => setAddon(a.id, v)} />
           </div>
-          <Stepper label={a.label} value={addons[a.id] ?? 0} max={a.maxQuantity} onChange={(v) => setAddon(a.id, v)} />
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

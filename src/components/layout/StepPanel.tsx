@@ -9,6 +9,8 @@ import { OptionGroups } from '../sidebar/OptionGroups';
 import { PanelPicker } from '../sidebar/PanelPicker';
 import { Addons, PriceBreakdown, QuantityField } from '../sidebar/Summary';
 import { useStaggerIn } from '../../hooks/useStaggerIn';
+import gsap from 'gsap';
+import { useLayoutEffect, useRef } from 'react';
 
 const STEP_ICONS: Record<StepId, typeof Ruler> = {
   build: Ruler,
@@ -17,11 +19,40 @@ const STEP_ICONS: Record<StepId, typeof Ruler> = {
   review: ClipboardCheck,
 };
 
+/** Moves the white "pill" under the active tab; snaps on resize, glides on change. */
+function useTabIndicator(step: StepId) {
+  const nav = useRef<HTMLElement>(null);
+  const pill = useRef<HTMLSpanElement>(null);
+  const placed = useRef(false);
+
+  useLayoutEffect(() => {
+    const el = nav.current;
+    const ind = pill.current;
+    if (!el || !ind) return;
+    const place = (animate: boolean) => {
+      const active = el.querySelector<HTMLElement>('.step-tab.active');
+      if (!active) return;
+      const to = { x: active.offsetLeft, width: active.offsetWidth };
+      if (animate && placed.current) gsap.to(ind, { ...to, duration: 0.5, ease: 'power3.out', overwrite: true });
+      else gsap.set(ind, to);
+      placed.current = true;
+    };
+    place(true);
+    const ro = new ResizeObserver(() => place(false));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [step]);
+
+  return { nav, pill };
+}
+
 export function StepTabs() {
   const step = useUi((s) => s.step);
   const goTo = useGoToStep();
+  const { nav, pill } = useTabIndicator(step);
   return (
-    <nav className="step-tabs" aria-label="Configuration steps">
+    <nav className="step-tabs" aria-label="Configuration steps" ref={nav}>
+      <span className="step-indicator" ref={pill} aria-hidden />
       {STEPS.map((s, i) => {
         const Icon = STEP_ICONS[s.id];
         const active = s.id === step;
@@ -95,7 +126,7 @@ function StepContent({ quoteState, checkout }: { quoteState: QuoteState; checkou
     case 'extras':
       return (
         <>
-          <Addons />
+          <Addons quote={quoteState.quote} />
           <div className="spacer" />
           <OptionGroups ids={['production']} />
           <QuantityField />

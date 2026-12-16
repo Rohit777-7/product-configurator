@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import gsap from 'gsap';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 export function ColorPicker({
   value,
@@ -55,12 +56,26 @@ export function Stepper({
   onChange: (v: number) => void;
   label: string;
 }) {
+  const input = useRef<HTMLInputElement>(null);
+  const prev = useRef(value);
+  // The number rolls in from the direction it moved.
+  useLayoutEffect(() => {
+    const el = input.current;
+    const from = prev.current;
+    prev.current = value;
+    if (!el || from === value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const t = gsap.fromTo(el, { y: value > from ? 10 : -10, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: 'power3.out' });
+    return () => {
+      t.kill();
+    };
+  }, [value]);
   return (
     <div className="stepper" role="group" aria-label={label}>
       <button type="button" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label="Decrease">
         −
       </button>
       <input
+        ref={input}
         type="number"
         value={value}
         min={min}
