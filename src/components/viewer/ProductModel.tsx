@@ -7,6 +7,7 @@ import type { ModelVariant } from '../../core/types';
 import { elementAt, uvToPanel } from '../../core/hitTest';
 import { useConfigurator, useConfiguratorStore } from '../../core/store';
 import { FabricSurface, type TransitionUniforms } from './fabricShader';
+import { TentAccessories } from './TentAccessories';
 import { TentWalls, type FrameGeometry } from './TentWalls';
 import { useAtlasTexture } from './useAtlasTexture';
 
@@ -212,6 +213,7 @@ export function ProductModel({ onBounds }: Props) {
       onPointerOut={() => (document.body.style.cursor = '')}
     >
       {frame && <TentWalls frame={frame} fabric={fabric} railMaterial={railMaterial} />}
+      {frame && <TentAccessories frame={frame} />}
     </primitive>
   );
 }

@@ -128,6 +128,11 @@ export interface AddonDefinition {
   maxQuantity: number;
   /** Shown on the 3D model as a side wall of this height, one side per unit. */
   wall?: 'full' | 'half';
+  /**
+   * Shown on the 3D model as a generated accessory: `leg-weights` puts one
+   * bag on every leg per unit (stacked), `carry-bag` sets the bag beside it.
+   */
+  accessory?: 'leg-weights' | 'carry-bag';
 }
 
 export interface ProductDefinition {

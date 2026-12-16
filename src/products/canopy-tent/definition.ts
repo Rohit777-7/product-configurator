@@ -247,8 +247,8 @@ export const canopyTent: ProductDefinition = {
   addons: [
     { id: 'full-wall', label: 'Full sidewall', description: 'Full-height wall in your canopy colour', maxQuantity: 3, wall: 'full' },
     { id: 'half-wall', label: 'Half wall', description: 'Rail-height wall in your canopy colour', maxQuantity: 3, wall: 'half' },
-    { id: 'weights', label: 'Weight bags (set of 4)', description: 'Sand bags with velcro straps', maxQuantity: 4 },
-    { id: 'roller-bag', label: 'Roller bag upgrade', description: 'Wheeled carry bag', maxQuantity: 1 },
+    { id: 'weights', label: 'Weight bags (set of 4)', description: 'Sand bags with velcro straps', maxQuantity: 4, accessory: 'leg-weights' },
+    { id: 'roller-bag', label: 'Roller bag upgrade', description: 'Wheeled carry bag', maxQuantity: 1, accessory: 'carry-bag' },
   ],
   panelGroups: [
     { id: 'roof', label: 'Roof' },
