@@ -5,6 +5,7 @@ import { useConfiguratorStore } from '../core/store';
 import { viewerBridge, viewLabel, type ViewName } from '../components/viewer/viewerBridge';
 import { services } from '../services';
 import { buildCartPayload, type CartPayload, type CartResult } from '../services/cart';
+import type { Quote } from '../core/types';
 
 export type CheckoutStep = 'idle' | 'saving' | 'rendering' | 'pricing' | 'adding' | 'done' | 'error';
 
@@ -14,6 +15,10 @@ export interface CheckoutOutcome {
   configurationId: string;
   pdfUrl: string;
   adapter: string;
+  /** Price locked for this cart line. */
+  quote: Quote;
+  /** Hero render of the configured product (data URL), if the viewer was up. */
+  preview?: string;
 }
 
 const STEP_LABEL: Record<CheckoutStep, string> = {
@@ -26,16 +31,21 @@ const STEP_LABEL: Record<CheckoutStep, string> = {
   error: '',
 };
 
-async function capturePreviews(): Promise<PdfPreview[]> {
+async function capturePreviews(): Promise<{ previews: PdfPreview[]; card?: string }> {
   const api = viewerBridge.get();
-  if (!api) return [];
-  const hero = await api.capture(['hero'], 1400, 700);
+  if (!api) return { previews: [] };
+  const hero = await api.capture(['hero'], 1800, 900);
   const sides: ViewName[] = ['front', 'right', 'back', 'left'];
-  const small = await api.capture(sides, 600, 450);
-  return [
-    ...(hero.hero ? [{ label: viewLabel('hero'), dataUrl: hero.hero }] : []),
-    ...sides.filter((v) => small[v]).map((v) => ({ label: viewLabel(v), dataUrl: small[v]! })),
-  ];
+  const small = await api.capture(sides, 720, 540);
+  // 4:3 hero for the cart confirmation card.
+  const card = await api.capture(['hero'], 960, 720);
+  return {
+    previews: [
+      ...(hero.hero ? [{ label: viewLabel('hero'), dataUrl: hero.hero }] : []),
+      ...sides.filter((v) => small[v]).map((v) => ({ label: viewLabel(v), dataUrl: small[v]! })),
+    ],
+    card: card.hero,
+  };
 }
 
 /**
@@ -55,8 +65,9 @@ export function useCheckout() {
     async (configurationId: string) => {
       const { product, config } = store.getState();
       const quote = await services.pricing.quote(toQuoteRequest(product, config)).catch(() => null);
-      const previews = await capturePreviews();
-      return generateProductionPdf({ product, config, quote, configurationId, previews });
+      const { previews, card } = await capturePreviews();
+      const blob = await generateProductionPdf({ product, config, quote, configurationId, previews });
+      return { blob, preview: card };
     },
     [store],
   );
@@ -66,7 +77,7 @@ export function useCheckout() {
     setStep('rendering');
     try {
       const { config } = store.getState();
-      const blob = await buildPdf(config.id ?? 'DRAFT');
+      const { blob } = await buildPdf(config.id ?? 'DRAFT');
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -88,7 +99,7 @@ export function useCheckout() {
       store.getState().markSaved(saved.id);
 
       setStep('rendering');
-      const pdf = await buildPdf(saved.id);
+      const { blob: pdf, preview } = await buildPdf(saved.id);
       const doc = await services.configurations.uploadDocument(saved.id, 'production-pdf', pdf);
 
       setStep('pricing');
@@ -101,7 +112,7 @@ export function useCheckout() {
         productionPdfUrl: doc.url,
       });
       const result = await services.cart.addToCart(payload);
-      setOutcome({ result, payload, configurationId: saved.id, pdfUrl: doc.url, adapter: services.cart.name });
+      setOutcome({ result, payload, configurationId: saved.id, pdfUrl: doc.url, adapter: services.cart.name, quote, preview });
       setStep(result.ok ? 'done' : 'error');
       if (!result.ok) setError(result.message);
     } catch (e) {

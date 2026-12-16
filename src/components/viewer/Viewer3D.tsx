@@ -73,16 +73,26 @@ function FitOnResize({ refit }: { refit: () => void }) {
 }
 
 /** Registers the snapshot API used by the PDF / cart preview. */
-function CaptureBridge({ controls }: { controls: ControlsRef }) {
+function CaptureBridge({ controls, sphere }: { controls: ControlsRef; sphere: React.RefObject<Sphere | null> }) {
   const { gl, scene, invalidate } = useThree();
   useEffect(() => {
     viewerBridge.register({
       async capture(views, width, height) {
         const c = controls.current;
+        const cam = new PerspectiveCamera(30, width / height, 0.1, 200);
+        // Frame the product itself, not the user's current zoom, so proofs are
+        // consistent: the bounding sphere fills most of the narrower FOV.
         const target = new Vector3();
-        c?.getTarget(target);
-        const distance = c?.distance ?? 8;
-        const cam = new PerspectiveCamera(32, width / height, 0.1, 200);
+        let distance = c?.distance ?? 8;
+        const s = sphere.current;
+        if (s) {
+          target.set(0, s.center.y * 0.78, 0);
+          const vFov = (cam.fov * Math.PI) / 180;
+          const hFov = 2 * Math.atan(Math.tan(vFov / 2) * cam.aspect);
+          distance = (s.radius * 0.9) / Math.sin(Math.min(vFov, hFov) / 2);
+        } else {
+          c?.getTarget(target);
+        }
         const prevRatio = gl.getPixelRatio();
         const prevSize = gl.getSize(new Vector2());
         const prevBg = scene.background;
@@ -92,7 +102,7 @@ function CaptureBridge({ controls }: { controls: ControlsRef }) {
         gl.setSize(width, height, false);
         for (const v of views) {
           const { azimuth, polar } = VIEW_ANGLES[v];
-          const r = distance * 1.08;
+          const r = distance;
           cam.position.set(
             target.x + r * Math.sin(polar) * Math.sin(azimuth),
             target.y + r * Math.cos(polar),
@@ -110,7 +120,7 @@ function CaptureBridge({ controls }: { controls: ControlsRef }) {
       },
     });
     return () => viewerBridge.register(null);
-  }, [gl, scene, invalidate, controls]);
+  }, [gl, scene, invalidate, controls, sphere]);
   return null;
 }
 
@@ -283,7 +293,7 @@ export function Viewer3D() {
         />
         <CameraDirector controls={controls} />
         <FitOnResize refit={refit} />
-        <CaptureBridge controls={controls} />
+        <CaptureBridge controls={controls} sphere={sphereRef} />
       </Canvas>
       <LoadingOverlay />
     </>
