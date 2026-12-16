@@ -22,15 +22,15 @@ npm run build      # type-check + production build into dist/
 
 | Requirement | Implementation |
 |---|---|
-| Customise sections independently | 8 panels (4 roof triangles, 4 valances). Each has its own background, text and logo layers |
-| Text, images, colours, positioning | Text (font, weight, italic, size, colour, outline, letter spacing), PNG/JPG/WEBP/SVG upload, layer order, drag / resize / rotate, centre snapping, keyboard nudging, undo/redo |
-| 2D editing + 3D preview, synchronised | The same renderer draws the 2D artboard and the 3D texture. Picking a panel in 2D turns the 3D camera to it. Clicking the 3D model selects the panel and element under the cursor |
+| Customise sections independently | 8 panels (4 roof triangles, 4 valances). Each has its own background, text and logo layers. A background colour can go to one panel, its whole group (all roofs / all valances) or the whole tent in one step |
+| Text, images, colours, positioning | Text (font, weight, italic, size, colour, outline, letter spacing), PNG/JPG/WEBP/SVG upload, layer order, drag / resize / rotate, centre snapping, keyboard nudging, undo/redo. Artwork refits itself when a size change alters a panel's proportions |
+| 2D editing + 3D preview, synchronised | The same renderer draws the 2D artboard and the 3D texture. Picking a panel in 2D turns the 3D camera to it. Clicking the 3D model selects the panel and element under the cursor. Side walls, leg weights and the roller bag appear on the model when added |
 | Structured configuration | Versioned JSON `Configuration` (below), validated on load, auto-saved as a draft, shareable via `?config=<id>` |
 | Reusable architecture | The engine in `src/core` knows nothing about tents. A product is a `ProductDefinition` (data) |
-| Shopify + dynamic pricing | `PricingService` (mock API with server-side price logic) → `Quote` with Shopify variant IDs → `CartAdapter` (`/cart/add.js`, postMessage, or mock) |
-| PDF production summary | Order sheet with 3D renders, selections and price; artwork per panel with a measured spec in inches; config JSON appendix |
-| Embeddable via iframe | `?embed=1`, postMessage protocol, auto-height, host script `public/embed/configurator-host.js`, Shopify Liquid snippet |
-| Responsive / optimised | Full-viewport app: the page never scrolls (see *App shell*). GLBs 10 MB → 0.6 MB. 3D and PDF code are lazy-loaded. Render-on-demand |
+| Shopify + dynamic pricing | `PricingService` (mock API with server-side price logic) → `Quote` with Shopify variant IDs → `CartAdapter` (`/cart/add.js`, postMessage, or mock). A confirmation modal shows the line items, total, PDF and exact cart payload |
+| PDF production summary | Branded proof: order summary with 3D renders, specs and price; one artwork block per panel with dimension lines, safe area and an element spec in inches; sign-off block; assets and config JSON appendix |
+| Embeddable via iframe | `?embed=1`, postMessage protocol (options, theme, cart), auto-height, host script `public/embed/configurator-host.js`, Shopify Liquid snippet |
+| Responsive / optimised | Full-viewport app: the page never scrolls (see *App shell*). Light and dark themes. Opens full screen after the preloader. GLBs 10 MB → 0.6 MB. 3D and PDF code are lazy-loaded. Render-on-demand |
 
 ---
 
@@ -47,7 +47,10 @@ src/
 │  │  ├─ atlasRenderer.ts    composites all panels into the model's UV texture
 │  │  └─ imageCache.ts       shared decoded images
 │  ├─ hitTest.ts             3D UV → panel → element (for click-to-select)
-│  └─ pdf/productionPdf.ts   jsPDF production summary (lazy-loaded)
+│  ├─ walls.ts               side-wall geometry from the measured frame
+│  └─ pdf/
+│     ├─ productionPdf.ts    jsPDF production proof (lazy-loaded)
+│     └─ pdfImages.ts        logo, rounded preview cards, safe-area overlays, asset thumbnails
 ├─ products/
 │  ├─ registry.ts            available products (?product=<id>)
 │  └─ canopy-tent/definition.ts   panels, options, add-ons, models, measured UV layout
@@ -58,7 +61,9 @@ src/
 │  ├─ embedBridge.ts         iframe protocol (resize, quote, set-option, add-to-cart)
 │  └─ index.ts               picks implementations from env vars
 ├─ mock-api/                 "server side" of the mock: price book + pricing engine
-├─ components/               React UI (viewer/, editor/, sidebar/)
+├─ components/               React UI (viewer/, editor/, sidebar/, layout/, CartModal, Preloader)
+│  └─ viewer/TentAccessories.tsx  leg weights and roller bag on the model
+├─ ui/                       UI-only state: layout store, theme, fullscreen, ripple, brand art
 └─ hooks/                    useQuote (debounced, abortable), useCheckout (save → PDF → quote → cart)
 shopify/                     Liquid snippet + Cart Transform / webhook notes
 public/embed/                host-page bridge script; public/embed-demo.html mock storefront
@@ -127,8 +132,15 @@ test round-trips every panel of every model layout through this mapping.
 - Positions and sizes are **normalised to the artboard** (0..1). One design renders correctly in
   the editor, on the 3D texture, in the PDF and at any print DPI. It also survives a size change.
   Physical inches are derived (`getArtboard`) from `printWidthIn × size.printScale`.
+- **Size changes keep the layout.** Panels change proportions between sizes (a valance is
+  much wider on the 10×10 than on the 5×5). `refitDesigns` re-expresses each element's
+  horizontal position and image width for the new aspect ratio, then scales the panel's
+  artwork down if it would leave the print-safe area. Text never overlaps a logo after a
+  size change.
 - `normalizeConfiguration` validates untrusted input (drafts, shared links, API responses)
-  against the product definition. `schemaVersion` leaves room for migrations.
+  against the product definition. `schemaVersion` leaves room for migrations. It also repairs
+  an untouched starter design whose elements collide (for example a draft saved before the
+  refit existed), while leaving customer-edited panels alone.
 - Assets are referenced by id. In the mock they are inline data URLs. With a real backend,
   `fileToAsset` would upload them and `src` would become a CDN URL.
 
@@ -183,7 +195,10 @@ Shopify can't take arbitrary prices from the AJAX cart, so the design is:
    - `ShopifyAjaxCartAdapter` when served from the storefront origin (`VITE_SHOPIFY_CART_ROOT`)
    - `PostMessageCartAdapter` when embedded in an iframe. The host page performs the cart call
      on its own origin (`public/embed/configurator-host.js`, `shopify/snippets/product-configurator.liquid`)
-   - `MockCartAdapter` for the demo; the modal shows the exact payload
+   - `MockCartAdapter` for the demo. The confirmation modal (`CartModal.tsx`) shows a render
+     of the customer's design, the visible line-item properties, the price lines and total,
+     the PDF (open / download), copyable configuration and quote ids, and the exact Shopify
+     payload in a collapsible section. On phones it becomes a bottom sheet
 4. **Order ↔ configuration ↔ PDF:** checkout first saves the configuration
    (`ConfigurationService.save` → id) and uploads the PDF (`uploadDocument` → URL), then adds to
    cart with both references. An `orders/create` webhook can fetch them by `_configuration_id` and
@@ -196,14 +211,22 @@ of the Cart Transform), so the payload doesn't emit them as lines.
 
 ### 6. Production PDF
 
-`generateProductionPdf` (jsPDF, loaded on demand) produces a stable, parseable document:
+`generateProductionPdf` (jsPDF, loaded on demand) produces a branded, stable, parseable proof.
+Every page has a header (logo, section, configuration id) and a footer (date, page n / N).
 
-- **Order sheet:** configuration / quote / order references, a large 3D render plus front,
-  right, back and left renders (captured off-screen from the live scene), selections, and the
-  price breakdown
-- **Artwork:** each panel at print aspect, with print size, background colour and an element
-  spec in **inches** (centre position, size, rotation, font, colours, file name)
-- **Data appendix:** uploaded assets and the configuration JSON (with inline images elided)
+- **Order summary:** status pill ("Awaiting approval"), a reference strip (configuration,
+  quote, date, quantity), a large 3D render plus front, right, back and left renders (captured
+  off-screen from the live scene and framed from the model's bounding sphere), the
+  specification with colour swatches, and the price breakdown with quote validity
+- **Artwork:** one block per panel, at print aspect, with:
+  - dimension lines in inches, the print-safe area and the artwork's bounding box
+  - a placement card with a plan-view locator showing where the panel sits on the tent
+  - an element card per layer: centre, size, rotation, font, fill, outline, source file,
+    mirrored
+  - wide valances get a full-width layout
+- **Proof approval:** checkboxes and name / signature / date lines for the customer sign-off
+- **Data appendix:** an assets table with thumbnails and the configuration JSON in two columns
+  (with inline images elided)
 
 PDF metadata (`keywords`) carries `configuration:<id> quote:<id>`, so a stored file can be
 matched back to its order. In production I'd generate the same document server-side (headless
@@ -215,7 +238,11 @@ configuration and the renderer.
 - `/?embed=1&parentOrigin=https://shop.example` gives a compact chrome.
 - **Configurator → host messages:** `ready`, `resize` (auto-height on mobile), `quote` (live
   price for the host page), `add-to-cart` (answered by `add-to-cart:result`).
-- **Host → configurator messages:** `set-option` (e.g. preselect size from the product page).
+- **Host → configurator messages:** `set-option` (e.g. preselect size from the product page)
+  and `set-theme` (`light` / `dark`, to match the storefront). `?theme=` sets the starting
+  theme too.
+- Inside an iframe the preloader skips the full-screen prompt, since browsers block full
+  screen in frames without `allow="fullscreen"`.
 - Messages are namespaced (`source: 'product-configurator'`). When an origin is configured,
   messages are origin-checked on both sides.
 - The build uses `base: './'`, so it can be served from any path or CDN folder.
@@ -240,8 +267,26 @@ configuration and the renderer.
   - Studio lighting comes from local Lightformers (no HDR download), with a soft directional
     shadow plus contact shadows.
   - Exposure is tuned so on-screen colour matches the artwork hex values.
-- UI state (step, view, camera presets) lives in a separate store, so it never leaks into the
-  configuration, pricing or cart.
+- **Top bar:** brand, the product being configured with its size chip, short product
+  highlights, and a toolbar (undo, redo, reset, full screen, theme) next to *Share*. It drops
+  the less important parts step by step as the window narrows.
+- **Light and dark themes** (`src/ui/theme.ts`). All colours are CSS tokens; the dark palette
+  overrides them under `:root[data-theme='dark']`. The first theme comes from `?theme=`, then
+  the saved choice, then the OS setting, and it follows the OS until the user picks one. A
+  small inline script in `index.html` applies it before first paint, so there's no flash.
+  Switching uses the View Transitions API to reveal the new theme in a circle from the toggle.
+- **Full screen** (`src/ui/fullscreen.ts`). Browsers only allow full screen after a user
+  gesture, so the preloader ends on an *Enter studio* button that opens the studio full screen
+  (Enter or Space work too), with a *continue in window* link. A toolbar button toggles it
+  later. Where full screen isn't available (iPhone Safari, iframes) the preloader exits
+  straight into the studio.
+- **Auto-rotate.** When the customer is idle the tent turns slowly and continuously. It stops
+  the moment they drag, resumes 3 s after they let go, and pauses for 6 s after any edit or
+  camera move so they can see the change. It's off under `prefers-reduced-motion`.
+- **Colour scope.** The Design step's background colour has a *This panel / All roofs (or
+  valances) / Whole tent* switch. The wider scopes recolour every panel in one undoable step.
+- UI state (step, view, camera presets, colour scope) lives in a separate store, so it never
+  leaks into the configuration, pricing or cart.
 
 ### 8b. Fabric shader, motion and preloader (three.js + GSAP)
 
@@ -288,7 +333,8 @@ configuration and the renderer.
   - An odometer counter rolls its digits upward.
   - The phases (Geometry, Fabric, Light) tick off.
   - A soft light follows the cursor over a slow outlined marquee.
-  - On completion the type exits, the logo flies (FLIP) into its spot in the top bar, and five
+  - At 100% it shows the *Enter studio* button (see *Full screen* above).
+  - On exit the type leaves, the logo flies (FLIP) into its spot in the top bar, and five
     shutters lift to reveal the studio while the camera glides in.
 - **Interaction polish:**
   - A GSAP ink ripple on every button, card and tab, from one document listener
@@ -309,6 +355,14 @@ configuration and the renderer.
   - Half walls get a rail that follows the frame colour.
   - Walls unroll and roll up with GSAP.
   - This works for any model variant without per-model data.
+- **Accessories on the model** (`TentAccessories.tsx`). Add-ons declare an `accessory` kind in
+  the product definition:
+  - `leg-weights`: a filled weight bag at the foot of each leg, stacked one level per bag set
+    ordered (up to four levels)
+  - `carry-bag`: a wheeled roller bag with zip, strap, handle and brand patch, parked beside
+    the tent and always clear of the walls
+  - Both are sized from the measured frame, so they fit every model variant, and they drop in
+    with a small bounce (GSAP) when added.
 - **Print-safe area.** The 2D editor draws a dotted safe zone (inset about the triangle's
   incentre for roof panels). The starter artwork sits inside it, so roof logos keep clear of the
   hip seams where neighbouring panels meet.
@@ -322,7 +376,7 @@ configuration and the renderer.
   parallel with the UI. Other sizes' GLBs are preloaded after first render, so switching size
   is instant.
 - **Rendering:** render-on-demand. Atlas redraws are coalesced to one per frame and happen
-  outside React. Zustand selectors are granular (panel thumbnails subscribe to their own panel
+  outside React. The idle auto-rotate requests frames only while it is turning. Zustand selectors are granular (panel thumbnails subscribe to their own panel
   only). The atlas drops to 1024² on touch devices.
 - Uploaded images are downscaled to ≤1600 px and decoded once (shared `imageCache`).
 
@@ -336,9 +390,12 @@ configuration and the renderer.
   - configuration validation
   - artboard geometry
   - the UV ↔ artboard round trip for every panel of every model
+  - refitting artwork on a size change, and repairing a colliding starter design
+  - background colour scopes (panel, group, whole tent)
 - Lint is clean with the React Compiler-aware `eslint-plugin-react-hooks`.
 - I verified the full flow in headless Chrome: upload, drag, 3D click-select, size change, PDF,
-  add to cart, iframe embed round trip, and the mobile layout.
+  add to cart, iframe embed round trip, the mobile layout, both themes, the accessories and
+  the rendered PDF pages.
 
 ## Deploy
 
@@ -354,8 +411,11 @@ a Shopify app proxy work equally well. For a real store, set the env vars in `.e
 - **Sizes:** models were supplied for 5×5, 6.5×6.5 and 8×8. The 10×10 option (the reference
   product) reuses the 8×8 mesh scaled ×1.25. A dedicated GLB would be one more `ModelVariant`.
   The 6.5×6.5 GLB was authored at the 5×5 footprint, so it gets a ×1.3 correction.
-- **Add-ons:** sidewalls and accessories are priced but not modelled in 3D (no meshes were
-  supplied). They would be extra `ModelVariant`s / panels in the definition.
+- **Add-ons:** no meshes were supplied for walls or accessories, so they are generated in code
+  from the measured frame. Side walls take a solid colour (the matching valance's background)
+  rather than their own artwork; printable walls would be extra panels in the definition.
+- **Full screen** isn't available on iPhone Safari or inside an iframe without
+  `allow="fullscreen"`; there the studio simply opens in the window.
 - **Fonts:** a curated set of system fonts keeps the demo offline. Web fonts would need a
   `document.fonts.load` step before rendering.
 - **Persistence:** the mock saves configurations and assets to `localStorage` and returns PDF
