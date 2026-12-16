@@ -142,6 +142,100 @@ function LoadingOverlay() {
   );
 }
 
+/** Turntable speed (rad/s), and how long it waits after the user takes over. */
+const SPIN_SPEED = 0.16;
+const RESUME_AFTER_DRAG = 3;
+const RESUME_AFTER_CHANGE = 6;
+
+/**
+ * Showroom turntable: the product turns slowly and continuously. It stops
+ * the moment the user drags or zooms, asks for a view, focuses a panel or
+ * edits artwork, and eases back in after a short pause.
+ */
+function AutoSpin({ controls, ready }: { controls: ControlsRef; ready: () => boolean }) {
+  const store = useConfiguratorStore();
+
+  useEffect(() => {
+    if (prefersReducedMotion()) return;
+    const spin = { speed: 0 };
+    let raf = 0;
+    let last = 0;
+    let held = false; // the user is dragging right now
+    let timer = 0;
+    let ramp: gsap.core.Tween | null = null;
+
+    const tick = (t: number) => {
+      const c = controls.current;
+      // Real elapsed time (capped), so slow frames do not slow the turn.
+      const dt = last ? Math.min(0.1, (t - last) / 1000) : 0;
+      last = t;
+      if (c && spin.speed > 0 && ready()) {
+        c.rotate(spin.speed * dt, 0, false);
+        c.update(0); // applies the move and asks the demand-driven canvas for a frame
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    const resume = () => {
+      ramp?.kill();
+      ramp = gsap.to(spin, { speed: SPIN_SPEED, duration: 2, ease: 'power1.in' });
+    };
+    // Stop at once: a running spin would cut short camera transitions.
+    const pause = (seconds: number | null) => {
+      ramp?.kill();
+      spin.speed = 0;
+      window.clearTimeout(timer);
+      if (seconds !== null) timer = window.setTimeout(resume, seconds * 1000);
+    };
+
+    const onStart = () => {
+      held = true;
+      pause(null);
+    };
+    const onEnd = () => {
+      held = false;
+      pause(RESUME_AFTER_DRAG);
+    };
+    const onChange = () => {
+      if (!held) pause(RESUME_AFTER_CHANGE);
+    };
+
+    // Camera controls may mount after this effect; attach once they exist.
+    let attached: CameraControls | null = null;
+    const attach = () => {
+      const c = controls.current;
+      if (!c || c === attached) return;
+      attached?.removeEventListener('controlstart', onStart);
+      attached?.removeEventListener('controlend', onEnd);
+      c.addEventListener('controlstart', onStart);
+      c.addEventListener('controlend', onEnd);
+      attached = c;
+    };
+    const attachTimer = window.setInterval(attach, 500);
+    attach();
+
+    const unsubUi = useUi.subscribe((s, prev) => {
+      if (s.camera.nonce !== prev.camera.nonce) onChange();
+    });
+    const unsubStore = store.subscribe((s, prev) => {
+      if (s.focusNonce !== prev.focusNonce || s.config.panels !== prev.config.panels) onChange();
+    });
+
+    raf = requestAnimationFrame(tick);
+    resume();
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+      window.clearInterval(attachTimer);
+      ramp?.kill();
+      attached?.removeEventListener('controlstart', onStart);
+      attached?.removeEventListener('controlend', onEnd);
+      unsubUi();
+      unsubStore();
+    };
+  }, [controls, ready, store]);
+  return null;
+}
+
 /** Hero framing the intro glide ends on. */
 const INTRO_FROM = { azimuth: PRESETS.hero.azimuth - 1.25, polar: 0.62, dolly: 1.9 };
 
@@ -245,6 +339,8 @@ export function Viewer3D() {
     [refit],
   );
 
+  const spinReady = useCallback(() => intro.current === 'done' && sphereRef.current !== null, []);
+
   return (
     <>
       <Canvas
@@ -296,6 +392,7 @@ export function Viewer3D() {
         <CaptureBridge controls={controls} sphere={sphereRef} />
       </Canvas>
       <LoadingOverlay />
+      <AutoSpin controls={controls} ready={spinReady} />
     </>
   );
 }
