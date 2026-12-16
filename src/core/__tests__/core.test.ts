@@ -8,6 +8,7 @@ import {
   isStyleChange,
   normalizeConfiguration,
   placementAspect,
+  refitDesigns,
   toQuoteRequest,
 } from '../configuration';
 import { uvToPanel } from '../hitTest';
@@ -198,5 +199,46 @@ describe('starter artwork', () => {
         expect(e.x).toBeLessThan(0.9);
       }
     }
+  });
+});
+
+describe('refitDesigns', () => {
+  it('keeps the valance logo + wordmark lockup intact on every canopy size', () => {
+    const c = createDefaultConfiguration(product);
+    const sizes = product.optionGroups.find((g) => g.id === 'size')!.values.map((v) => v.id);
+    for (const size of sizes) {
+      const options = { ...c.options, size };
+      const panels = refitDesigns(product, c.panels, c.options, options);
+      const { aspect } = getArtboard(product, options, 'valance-front');
+      const [logo, text] = panels['valance-front'].elements;
+      if (logo.type !== 'image' || text.type !== 'text') throw new Error('unexpected starter');
+      // Same look relative to the panel height as a freshly laid-out starter…
+      expect(logo.width * aspect).toBeCloseTo(0.64, 5);
+      // …so the wordmark still starts after the badge.
+      const logoRight = logo.x + logo.width / 2;
+      const textCentreGap = (text.x - logoRight) * aspect;
+      expect(textCentreGap).toBeGreaterThan(0.26);
+    }
+  });
+
+  it('leaves panels untouched when the aspect does not change', () => {
+    const c = createDefaultConfiguration(product);
+    expect(refitDesigns(product, c.panels, c.options, { ...c.options, fabric: 'vinyl' })).toBe(c.panels);
+  });
+
+  it('shrinks a design that would run past the panel edge', () => {
+    const c = createDefaultConfiguration(product);
+    const wide = { ...c.options, size: '10x10' };
+    const narrow = { ...c.options, size: '5x5' };
+    const panels = {
+      ...c.panels,
+      'valance-front': {
+        background: '#fff',
+        elements: [{ ...c.panels['valance-front'].elements[0], x: 0.06, width: 0.1 }],
+      },
+    };
+    const out = refitDesigns(product, panels, wide, narrow)['valance-front'].elements[0];
+    if (out.type !== 'image') throw new Error('unexpected');
+    expect(out.x - out.width / 2).toBeGreaterThanOrEqual(0.04 - 1e-9);
   });
 });

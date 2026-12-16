@@ -216,6 +216,66 @@ export function toPortableJson(config: Configuration): Configuration {
   return { ...config, assets };
 }
 
+/**
+ * Keeps designs intact when an option changes a panel's shape (canopy size
+ * swaps the UV layout, so the valance can get relatively shorter or longer).
+ *
+ * Elements are stored in panel fractions: x / image width as fractions of
+ * the width, text size as a fraction of the height. Left alone, an aspect
+ * change would slide a logo into its wordmark. Instead every element keeps
+ * its place relative to the panel *height* (offsets from the centre and image
+ * widths are re-expressed for the new width), and if the design would then
+ * run past the edge it is scaled down evenly to fit.
+ */
+export function refitDesigns(
+  product: ProductDefinition,
+  panels: Configuration['panels'],
+  prevOptions: Record<string, string>,
+  nextOptions: Record<string, string>,
+): Configuration['panels'] {
+  let changed = false;
+  const out: Configuration['panels'] = {};
+  for (const panel of product.panels) {
+    const design = panels[panel.id];
+    const from = getArtboard(product, prevOptions, panel.id).aspect;
+    const to = getArtboard(product, nextOptions, panel.id).aspect;
+    if (!design?.elements.length || Math.abs(from - to) < 1e-6) {
+      out[panel.id] = design;
+      continue;
+    }
+    changed = true;
+    const r = from / to;
+    let elements: DesignElement[] = design.elements.map((el) => ({
+      ...el,
+      x: 0.5 + (el.x - 0.5) * r,
+      ...(el.type === 'image' ? { width: el.width * r } : {}),
+    }));
+
+    // Horizontal extent (in width fractions). Text width is estimated – this
+    // only decides whether to shrink, so an approximation is enough.
+    const halfW = (el: DesignElement) =>
+      el.type === 'image'
+        ? el.width / 2
+        : (Math.max(...el.text.split('\n').map((l) => l.length)) * el.fontSize * (0.62 + el.letterSpacing)) / to / 2;
+    const left = Math.min(...elements.map((el) => el.x - halfW(el)));
+    const right = Math.max(...elements.map((el) => el.x + halfW(el)));
+    const margin = panel.shape === 'rect' ? 0.04 : 0.12;
+    const room = Math.min(0.5 - margin, 1 - margin - 0.5);
+    const reach = Math.max(0.5 - left, right - 0.5);
+    if (reach > room) {
+      const k = room / reach;
+      elements = elements.map((el) => ({
+        ...el,
+        x: 0.5 + (el.x - 0.5) * k,
+        y: 0.5 + (el.y - 0.5) * k,
+        ...(el.type === 'image' ? { width: el.width * k } : { fontSize: el.fontSize * k }),
+      }));
+    }
+    out[panel.id] = { ...design, elements };
+  }
+  return changed ? out : panels;
+}
+
 export function optionLabel(product: ProductDefinition, groupId: string, valueId: string): string {
   return product.optionGroups.find((g) => g.id === groupId)?.values.find((v) => v.id === valueId)?.label ?? valueId;
 }

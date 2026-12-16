@@ -170,7 +170,9 @@ function AutoSpin({ controls, ready }: { controls: ControlsRef; ready: () => boo
       const dt = last ? Math.min(0.1, (t - last) / 1000) : 0;
       last = t;
       if (c && spin.speed > 0 && ready()) {
-        c.rotate(spin.speed * dt, 0, false);
+        // Decreasing azimuth: the camera orbits to the viewer's left, so the
+        // tent's front sweeps left-to-right across the screen.
+        c.rotate(-spin.speed * dt, 0, false);
         c.update(0); // applies the move and asks the demand-driven canvas for a frame
       }
       raf = requestAnimationFrame(tick);

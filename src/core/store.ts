@@ -5,6 +5,7 @@ import {
   createDefaultConfiguration,
   createImageElement,
   createTextElement,
+  refitDesigns,
 } from './configuration';
 import type { Asset, Configuration, DesignElement, PanelDesign, ProductDefinition, TextElement } from './types';
 
@@ -86,7 +87,11 @@ export function createConfiguratorStore(product: ProductDefinition, initial?: Co
       future: [],
 
       setOption: (groupId, valueId) =>
-        commit(set, get, (c) => ({ ...c, options: { ...c.options, [groupId]: valueId } })),
+        commit(set, get, (c) => {
+          const options = { ...c.options, [groupId]: valueId };
+          // A new size can reshape the panels: keep every design's layout intact.
+          return { ...c, options, panels: refitDesigns(product, c.panels, c.options, options) };
+        }),
       setAddon: (addonId, qty) =>
         commit(set, get, (c) => ({ ...c, addons: { ...c.addons, [addonId]: Math.max(0, qty) } })),
       setQuantity: (qty) => commit(set, get, (c) => ({ ...c, quantity: Math.max(1, Math.min(999, qty || 1)) })),
