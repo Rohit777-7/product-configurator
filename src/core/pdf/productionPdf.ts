@@ -1,6 +1,7 @@
 import { getArtboard, optionLabel, toPortableJson } from '../configuration';
 import { imageCache } from '../render/imageCache';
 import { measureElement, renderPanelToCanvas } from '../render/panelRenderer';
+import { BRAND } from '../../brand';
 import type { Configuration, ProductDefinition, Quote } from '../types';
 
 export interface PdfPreview {
@@ -46,7 +47,7 @@ export async function generateProductionPdf(input: ProductionPdfInput): Promise<
     title: `${product.name} – ${configurationId}`,
     subject: 'Production summary',
     keywords: `configuration:${configurationId} quote:${quote?.quoteId ?? 'n/a'} product:${product.id}`,
-    creator: 'Product Configurator',
+    creator: `${BRAND.name} configurator`,
   });
 
   const header = (title: string) => {
@@ -55,7 +56,7 @@ export async function generateProductionPdf(input: ProductionPdfInput): Promise<
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
-    doc.text(`${product.name} · ${title}`, M, 33);
+    doc.text(`${BRAND.name} · ${product.name} · ${title}`, M, 33);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.text(`Configuration ${configurationId}`, PW - M, 33, { align: 'right' });

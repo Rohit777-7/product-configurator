@@ -270,13 +270,19 @@ configuration and the renderer.
   - **Other motion:** the price counts to its new value, step content staggers in, and the
     camera glides in on first load.
   - All motion respects `prefers-reduced-motion`.
-- **Preloader** (`src/components/Preloader.tsx`):
-  - A line-art tent draws itself.
-  - Its canopy is "dye-printed" from the hem upward behind a glowing print-head line.
-  - The 000–100 counter and the checklist track *real* progress: the viewer chunk, then the
-    GLB and texture loading manager, then the first model on screen. This comes through a tiny
-    store, so the main bundle doesn't need drei.
-  - At 100 % the content lifts away, the two curtain halves part, and the UI staggers in.
+- **Brand.** The storefront brand is **Tendra**, an original placeholder name. Its logo mark
+  combines a canopy roof, a valance band and a centre pole into a "T". Name, copy and mark live
+  in `src/brand.ts`, and `BrandMark` renders the mark. The top bar, preloader, PDF, title and
+  favicon all follow it.
+- **Preloader** (`src/components/Preloader.tsx`), in an award-site style:
+  - The wordmark rises letter by letter through masks.
+  - The logo tile fills with *real* loading progress (the viewer chunk, then the GLB and
+    texture loading manager, then the first model on screen).
+  - An odometer counter rolls its digits upward.
+  - The phases (Geometry, Fabric, Light) tick off.
+  - A soft light follows the cursor over a slow outlined marquee.
+  - On completion the type exits, the logo flies (FLIP) into its spot in the top bar, and five
+    shutters lift to reveal the studio while the camera glides in.
 - **Interaction polish:**
   - A GSAP ink ripple on every button, card and tab, from one document listener
     (`src/ui/ripple.ts`).

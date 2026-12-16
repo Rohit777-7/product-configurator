@@ -1,7 +1,9 @@
-import { Check, Redo2, RotateCcw, Share2, Tent, Undo2 } from 'lucide-react';
+import { Check, Redo2, RotateCcw, Share2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { useConfigurator, useConfiguratorStore } from '../../core/store';
+import { BRAND } from '../../brand';
 import { services } from '../../services';
+import { BrandMark } from '../BrandMark';
 
 function ShareButton() {
   const store = useConfiguratorStore();
@@ -36,11 +38,12 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="brand">
-        <span className="brand-mark" aria-hidden>
-          <Tent size={18} strokeWidth={2.2} />
-        </span>
+        <BrandMark className="brand-mark" />
         <div className="brand-text">
-          <h1>{product.name}</h1>
+          <h1>
+            <span className="brand-name">{BRAND.name}</span>
+            <span className="brand-product">{product.name}</span>
+          </h1>
           <p className="hide-compact">{product.tagline}</p>
         </div>
       </div>
