@@ -6,8 +6,8 @@ Customers design each roof panel and valance in a 2D editor and see the result l
 model. Prices come from a pricing API. "Add to cart" hands a Shopify-ready payload and a
 production PDF to the store.
 
-- **Live demo:** _(GitHub Pages URL, see [Deploy](#deploy))_
-- **Iframe embed demo:** `<demo-url>/embed-demo.html`, a mock storefront page that embeds the configurator
+- **Live demo:** https://product-configurator-rohit.vercel.app/
+- **Iframe embed demo:** https://product-configurator-rohit.vercel.app/embed-demo.html, a mock storefront page that embeds the configurator
 
 ```bash
 npm install
@@ -416,9 +416,11 @@ configuration and the renderer.
 
 ## Deploy
 
-`.github/workflows/deploy.yml` runs lint, tests and the build, then publishes `dist/` to GitHub
-Pages (enable *Pages → Source: GitHub Actions*). The output is static, so Netlify, Vercel, S3 or
-a Shopify app proxy work equally well. For a real store, set the env vars in `.env.example`.
+The live demo is hosted on **Vercel**, which builds and deploys every push to `main`
+(framework preset *Vite*, build `npm run build`, output `dist/`).
+`.github/workflows/ci.yml` runs lint, tests and the build on every push and pull request.
+The output is static and uses relative paths (`base: './'`), so Netlify, GitHub Pages, S3 or a
+Shopify app proxy work equally well. For a real store, set the env vars in `.env.example`.
 
 ## Assumptions and limitations
 
