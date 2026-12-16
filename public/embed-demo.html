@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Embed demo · Mock storefront</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: #faf7f2; color: #1f1a14; }
+      header { display: flex; justify-content: space-between; align-items: center; padding: 16px 28px; border-bottom: 1px solid #e7dfd3; background: #fff; }
+      header strong { font-size: 20px; letter-spacing: 0.04em; }
+      .cart-btn { font: inherit; border: 1px solid #1f1a14; background: #fff; padding: 8px 14px; border-radius: 999px; cursor: pointer; }
+      main { max-width: 1400px; margin: 0 auto; padding: 24px 28px 60px; }
+      .crumbs { font-size: 13px; color: #8a7f70; margin-bottom: 8px; }
+      h1 { margin: 0 0 4px; font-size: 30px; }
+      .lead { margin: 0 0 18px; color: #5b5146; display: flex; gap: 18px; flex-wrap: wrap; align-items: baseline; }
+      .live-price { font-size: 22px; font-weight: bold; color: #1f1a14; }
+      .host-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; font-family: system-ui, sans-serif; font-size: 13px; align-items: center; }
+      .host-controls button { border: 1px solid #cbbfae; background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+      iframe { width: 100%; height: 860px; border: 1px solid #e7dfd3; border-radius: 12px; background: #fff; display: block; }
+      .note { font-family: system-ui, sans-serif; font-size: 13px; color: #6b6153; margin-top: 14px; }
+      aside.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100%); background: #fff; box-shadow: -10px 0 30px rgba(0,0,0,.15); transform: translateX(105%); transition: transform .25s ease; z-index: 10; display: flex; flex-direction: column; font-family: system-ui, sans-serif; }
+      aside.drawer.open { transform: none; }
+      .drawer header { padding: 14px 18px; }
+      .drawer ul { list-style: none; margin: 0; padding: 0 18px; overflow: auto; flex: 1; }
+      .drawer li { padding: 10px 0; border-bottom: 1px solid #eee; font-size: 13px; }
+      .drawer li small { color: #777; display: block; margin-top: 2px; word-break: break-all; }
+      .drawer footer { padding: 14px 18px; border-top: 1px solid #eee; font-size: 12px; color: #666; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>ACME PROMO CO.</strong>
+      <button class="cart-btn" id="cartBtn">Cart (<span id="cartCount">0</span>)</button>
+    </header>
+
+    <main>
+      <div class="crumbs">Home / Event tents / Custom canopy</div>
+      <h1>10x10 Logo Canopy Tent</h1>
+      <p class="lead">
+        <span>Dye-sublimation printing · lifetime frame warranty · no minimums</span>
+        <span class="live-price" id="livePrice">—</span>
+      </p>
+
+      <div class="host-controls">
+        <span>Host → configurator:</span>
+        <button data-size="5x5">Preselect 5×5</button>
+        <button data-size="8x8">Preselect 8×8</button>
+        <button data-size="10x10">Preselect 10×10</button>
+      </div>
+
+      <iframe id="configurator" title="Canopy tent configurator" allow="clipboard-write" loading="eager"></iframe>
+
+      <p class="note">
+        This page plays the role of a Shopify product page. The configurator runs in an iframe and talks to this page
+        through <code>postMessage</code> via <code>embed/configurator-host.js</code>. On a real store the
+        <code>addToCart</code> callback is <code>ProductConfiguratorHost.shopifyAddToCart</code> (Shopify AJAX Cart API);
+        here it is mocked into the drawer on the right.
+      </p>
+    </main>
+
+    <aside class="drawer" id="drawer" aria-label="Cart">
+      <header><strong>Your cart</strong><button class="cart-btn" id="closeDrawer">Close</button></header>
+      <ul id="cartItems"></ul>
+      <footer>Mock of <code>POST /cart/add.js</code>. Hidden <code>_</code> properties are kept on the order line items.</footer>
+    </aside>
+
+    <script src="./embed/configurator-host.js"></script>
+    <script>
+      var iframe = document.getElementById('configurator');
+      var appUrl = new URL('./', location.href);
+      appUrl.searchParams.set('embed', '1');
+      appUrl.searchParams.set('parentOrigin', location.origin);
+      iframe.src = appUrl.toString();
+
+      var cart = [];
+      function renderCart() {
+        document.getElementById('cartCount').textContent = cart.reduce(function (n, i) { return n + i.quantity; }, 0);
+        document.getElementById('cartItems').innerHTML = cart.map(function (i) {
+          var props = Object.keys(i.properties || {}).map(function (k) { return k + ': ' + i.properties[k]; }).join(' · ');
+          return '<li><strong>Variant ' + i.id + '</strong> × ' + i.quantity + '<small>' + props + '</small></li>';
+        }).join('');
+      }
+
+      var host = ProductConfiguratorHost.mount({
+        iframe: iframe,
+        configuratorOrigin: location.origin,
+        autoHeight: window.matchMedia('(max-width: 860px)').matches,
+        onQuote: function (q) {
+          document.getElementById('livePrice').textContent =
+            new Intl.NumberFormat('en-US', { style: 'currency', currency: q.currency }).format(q.total);
+        },
+        // Mock of ProductConfiguratorHost.shopifyAddToCart
+        addToCart: function (payload) {
+          return new Promise(function (resolve) {
+            setTimeout(function () {
+              cart = cart.concat(payload.items);
+              renderCart();
+              document.getElementById('drawer').classList.add('open');
+              resolve({ ok: true, message: 'Added to the store cart (' + payload.items.length + ' lines)' });
+            }, 300);
+          });
+        },
+      });
+
+      document.querySelectorAll('[data-size]').forEach(function (b) {
+        b.addEventListener('click', function () { host.setOption('size', b.getAttribute('data-size')); });
+      });
+      document.getElementById('cartBtn').onclick = function () { document.getElementById('drawer').classList.add('open'); };
+      document.getElementById('closeDrawer').onclick = function () { document.getElementById('drawer').classList.remove('open'); };
+    </script>
+  </body>
+</html>

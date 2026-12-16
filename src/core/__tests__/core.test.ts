@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import { canopyTent } from '../../products/canopy-tent/definition';
+import { calculateQuote } from '../../mock-api/pricingEngine';
+import { buildCartPayload } from '../../services/cart';
+import {
+  createDefaultConfiguration,
+  getArtboard,
+  normalizeConfiguration,
+  placementAspect,
+  toQuoteRequest,
+} from '../configuration';
+import { uvToPanel } from '../hitTest';
+import type { Configuration } from '../types';
+
+const product = canopyTent;
+
+function blankConfig(): Configuration {
+  const c = createDefaultConfiguration(product);
+  for (const id of Object.keys(c.panels)) c.panels[id] = { background: '#ffffff', elements: [] };
+  return c;
+}
+
+describe('pricing engine (mock API)', () => {
+  it('prices the base variant from size × frame', () => {
+    const c = blankConfig();
+    const q = calculateQuote(toQuoteRequest(product, c));
+    expect(q.total).toBe(849);
+    expect(q.shopifyVariantId).toBe('44100402');
+    expect(q.lines).toHaveLength(1);
+  });
+
+  it('adds customisation, option, add-on and rush lines', () => {
+    const c = blankConfig();
+    c.options = { ...c.options, size: '8x8', frame: 'standard', frameColor: 'black', production: 'rush' };
+    c.panels['roof-front'].elements = [
+      { id: 'a', type: 'image', assetId: 'x', width: 0.4, flipX: false, x: 0.5, y: 0.5, rotation: 0 },
+    ];
+    c.panels['valance-front'].elements = [
+      { id: 'b', type: 'text', text: 'Hi', fontFamily: 'Arial', fontWeight: 700, italic: false, fontSize: 0.3, color: '#000', strokeColor: '', strokeWidth: 0, letterSpacing: 0, x: 0.5, y: 0.5, rotation: 0 },
+    ];
+    c.addons['full-wall'] = 1;
+    const q = calculateQuote(toQuoteRequest(product, c));
+    // 549 base + 39 black + 35 roof + 15 valance + 10 prepress + 199 wall + 99 rush
+    expect(q.total).toBe(946);
+    expect(q.lines.map((l) => l.kind)).toEqual(['base', 'option', 'customization', 'customization', 'customization', 'addon', 'rush']);
+  });
+
+  it('applies volume discounts on the subtotal', () => {
+    const c = blankConfig();
+    c.quantity = 5;
+    const q = calculateQuote(toQuoteRequest(product, c));
+    expect(q.subtotal).toBe(849 * 5);
+    expect(q.discount).toBeCloseTo(849 * 5 * 0.1);
+    expect(q.total).toBeCloseTo(849 * 5 * 0.9);
+    expect(q.unitPrice).toBeCloseTo(849 * 0.9);
+  });
+
+  it('rejects unknown combinations', () => {
+    const c = blankConfig();
+    c.options.frame = 'titanium';
+    expect(() => calculateQuote(toQuoteRequest(product, c))).toThrow(/Unavailable/);
+  });
+});
+
+describe('Shopify cart payload', () => {
+  it('maps every priced line to a variant and links them by configuration id', () => {
+    const c = createDefaultConfiguration(product);
+    c.addons.weights = 2;
+    const q = calculateQuote(toQuoteRequest(product, c));
+    const payload = buildCartPayload(product, c, q, { configurationId: 'cfg_1', productionPdfUrl: 'https://x/p.pdf' });
+    const [main, ...extras] = payload.items;
+    expect(main.id).toBe(44100402);
+    expect(main.properties?._configuration_id).toBe('cfg_1');
+    expect(main.properties?._quote_id).toBe(q.quoteId);
+    expect(main.properties?._production_pdf).toBe('https://x/p.pdf');
+    expect(main.properties?.['Canopy size']).toBe("10' × 10'");
+    expect(extras.every((i) => i.properties?._configuration_id === 'cfg_1')).toBe(true);
+    expect(extras.find((i) => i.id === 44400301)?.quantity).toBe(2);
+  });
+});
+
+describe('configuration', () => {
+  it('normalises untrusted input against the product definition', () => {
+    const c = normalizeConfiguration(product, {
+      schemaVersion: 1,
+      productId: product.id,
+      options: { size: '8x8', frame: 'not-a-frame' },
+      addons: { weights: 99 },
+      quantity: -4,
+      panels: {},
+    });
+    expect(c.options.size).toBe('8x8');
+    expect(c.options.frame).toBe(product.defaults.options.frame);
+    expect(c.addons.weights).toBe(4);
+    expect(c.quantity).toBe(1);
+    expect(Object.keys(c.panels)).toHaveLength(product.panels.length);
+  });
+
+  it('falls back to defaults for foreign or invalid data', () => {
+    expect(normalizeConfiguration(product, null).options).toEqual(product.defaults.options);
+    expect(normalizeConfiguration(product, { schemaVersion: 2 }).productId).toBe(product.id);
+  });
+
+  it('derives artboard aspect from the UV placement and print width from size', () => {
+    const art = getArtboard(product, { ...product.defaults.options, size: '5x5' }, 'valance-left');
+    expect(art.aspect).toBeCloseTo(placementAspect(art.placement));
+    expect(art.aspect).toBeGreaterThan(3); // a valance is a long strip, even when rotated in UV space
+    expect(art.printWidthIn).toBe(60);
+  });
+});
+
+describe('UV ↔ artboard mapping', () => {
+  /** Forward transform identical to AtlasRenderer (artboard → UV). */
+  function toUv(panelId: string, variantId: string, x: number, y: number) {
+    const p = product.modelVariants[variantId].uv[panelId];
+    const [rx, ry, rw, rh] = p.rect;
+    const quarter = p.rotation === 90 || p.rotation === 270;
+    const W = quarter ? rh : rw;
+    const H = quarter ? rw : rh;
+    const lx = x * W - W / 2;
+    const ly = y * H - H / 2;
+    const a = (p.rotation * Math.PI) / 180;
+    return {
+      u: rx + rw / 2 + lx * Math.cos(a) - ly * Math.sin(a),
+      v: ry + rh / 2 + lx * Math.sin(a) + ly * Math.cos(a),
+    };
+  }
+
+  for (const variantId of Object.keys(product.modelVariants)) {
+    it(`round-trips every panel of the ${variantId} layout`, () => {
+      for (const panel of product.panels) {
+        const { u, v } = toUv(panel.id, variantId, 0.5, 0.75);
+        const hit = uvToPanel(u, v, product.panels, product.modelVariants[variantId]);
+        expect(hit?.panelId).toBe(panel.id);
+        expect(hit?.x).toBeCloseTo(0.5);
+        expect(hit?.y).toBeCloseTo(0.75);
+      }
+    });
+  }
+
+  it('places roof apexes toward the centre of the texture', () => {
+    for (const panel of product.panels.filter((p) => p.shape === 'triangle')) {
+      const apex = toUv(panel.id, '8x8', 0.5, 0);
+      const base = toUv(panel.id, '8x8', 0.5, 1);
+      const dist = (q: { u: number; v: number }) => Math.hypot(q.u - 0.5, q.v - 0.5);
+      expect(dist(apex)).toBeLessThan(dist(base));
+    }
+  });
+});

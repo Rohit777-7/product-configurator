@@ -1,0 +1,40 @@
+{%- comment -%}
+  Product Configurator embed for Shopify themes (Online Store 2.0).
+
+  Render it from the product template / a custom section:
+    {% render 'product-configurator', product: product %}
+
+  Requires a product metafield `configurator.product_id` (e.g. "canopy-tent")
+  and the theme setting / constant CONFIGURATOR_ORIGIN below.
+  The host script is served by the configurator itself (embed/configurator-host.js)
+  or can be copied into theme assets.
+{%- endcomment -%}
+{%- assign configurator_origin = 'https://YOUR-CONFIGURATOR-HOST' -%}
+{%- assign configurator_product = product.metafields.configurator.product_id | default: 'canopy-tent' -%}
+
+<div class="product-configurator">
+  <iframe
+    id="product-configurator-{{ product.id }}"
+    title="{{ product.title | escape }} configurator"
+    src="{{ configurator_origin }}/?embed=1&product={{ configurator_product }}&parentOrigin={{ request.origin | url_encode }}"
+    style="width:100%;height:860px;border:0;display:block"
+    allow="clipboard-write"
+    loading="lazy"
+  ></iframe>
+</div>
+
+<script src="{{ configurator_origin }}/embed/configurator-host.js" defer></script>
+<script>
+  window.addEventListener('DOMContentLoaded', function () {
+    ProductConfiguratorHost.mount({
+      iframe: document.getElementById('product-configurator-{{ product.id }}'),
+      configuratorOrigin: '{{ configurator_origin }}',
+      // Real Shopify AJAX Cart API call on the storefront origin.
+      addToCart: ProductConfiguratorHost.shopifyAddToCart,
+      onQuote: function (q) {
+        var el = document.querySelector('[data-configurator-price]');
+        if (el) el.textContent = Shopify.formatMoney ? Shopify.formatMoney(q.total * 100) : q.total.toFixed(2);
+      },
+    });
+  });
+</script>

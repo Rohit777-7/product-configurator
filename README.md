@@ -1,0 +1,269 @@
+# Interactive Product Configurator: Logo Canopy Tent
+
+A React + TypeScript configurator for a custom printed canopy tent. It is modelled on the
+[MVP Visuals 10x10 Logo Canopy Tent](https://mvpvisuals.com/products/10x10-custom-canopy-tent).
+Customers design each roof panel and valance in a 2D editor and see the result live on a 3D
+model. Prices come from a pricing API. "Add to cart" hands a Shopify-ready payload and a
+production PDF to the store.
+
+- **Live demo:** _(GitHub Pages URL, see [Deploy](#deploy))_
+- **Iframe embed demo:** `<demo-url>/embed-demo.html`, a mock storefront page that embeds the configurator
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm test           # unit tests (pricing, cart mapping, config validation, UV mapping)
+npm run build      # type-check + production build into dist/
+```
+
+---
+
+## What it does
+
+| Requirement | Implementation |
+|---|---|
+| Customise sections independently | 8 panels (4 roof triangles, 4 valances). Each has its own background, text and logo layers |
+| Text, images, colours, positioning | Text (font, weight, italic, size, colour, outline, letter spacing), PNG/JPG/WEBP/SVG upload, layer order, drag / resize / rotate, centre snapping, keyboard nudging, undo/redo |
+| 2D editing + 3D preview, synchronised | The same renderer draws the 2D artboard and the 3D texture. Picking a panel in 2D turns the 3D camera to it. Clicking the 3D model selects the panel and element under the cursor |
+| Structured configuration | Versioned JSON `Configuration` (below), validated on load, auto-saved as a draft, shareable via `?config=<id>` |
+| Reusable architecture | The engine in `src/core` knows nothing about tents. A product is a `ProductDefinition` (data) |
+| Shopify + dynamic pricing | `PricingService` (mock API with server-side price logic) → `Quote` with Shopify variant IDs → `CartAdapter` (`/cart/add.js`, postMessage, or mock) |
+| PDF production summary | Order sheet with 3D renders, selections and price; artwork per panel with a measured spec in inches; config JSON appendix |
+| Embeddable via iframe | `?embed=1`, postMessage protocol, auto-height, host script `public/embed/configurator-host.js`, Shopify Liquid snippet |
+| Responsive / optimised | Desktop split view; stacked layout on mobile. GLBs 10 MB → 0.6 MB. 3D and PDF code are lazy-loaded. Render-on-demand |
+
+---
+
+## Architecture
+
+```
+src/
+├─ core/                     product-agnostic engine
+│  ├─ types.ts               ProductDefinition, Configuration, Quote contracts
+│  ├─ configuration.ts       defaults, validation/migration, artboard geometry, quote projection
+│  ├─ store.ts               zustand store: immutable updates, undo/redo, selection
+│  ├─ render/
+│  │  ├─ panelRenderer.ts    THE renderer: draws one panel design (2D editor, 3D atlas, PDF)
+│  │  ├─ atlasRenderer.ts    composites all panels into the model's UV texture
+│  │  └─ imageCache.ts       shared decoded images
+│  ├─ hitTest.ts             3D UV → panel → element (for click-to-select)
+│  └─ pdf/productionPdf.ts   jsPDF production summary (lazy-loaded)
+├─ products/
+│  ├─ registry.ts            available products (?product=<id>)
+│  └─ canopy-tent/definition.ts   panels, options, add-ons, models, measured UV layout
+├─ services/                 integration boundary (interfaces + implementations)
+│  ├─ pricing.ts             PricingService → HttpPricingService | MockPricingService
+│  ├─ configurationService.ts  save/load configs, upload PDF → Http | localStorage mock
+│  ├─ cart.ts                CartAdapter → ShopifyAjax | PostMessage (iframe) | Mock; buildCartPayload
+│  ├─ embedBridge.ts         iframe protocol (resize, quote, set-option, add-to-cart)
+│  └─ index.ts               picks implementations from env vars
+├─ mock-api/                 "server side" of the mock: price book + pricing engine
+├─ components/               React UI (viewer/, editor/, sidebar/)
+└─ hooks/                    useQuote (debounced, abortable), useCheckout (save → PDF → quote → cart)
+shopify/                     Liquid snippet + Cart Transform / webhook notes
+public/embed/                host-page bridge script; public/embed-demo.html mock storefront
+models-source/ + scripts/    original GLBs and the optimisation script
+```
+
+Data flows one way: **UI → store (Configuration) → renderers / pricing / cart**. Nothing reads
+prices or geometry from component state.
+
+### 1. 2D ↔ 3D synchronisation: one renderer, two views
+
+The supplied GLBs share one print material (`fabric_Mat`), whose UV layout is a flattened
+canopy: four roof triangles around the centre and four valance strips at the edges. I measured
+this layout from the mesh data (UV occupancy and UV→surface tangent frames, scripts in
+`scripts/`). It is stored per model as a rectangle plus a 0/90/180/270° rotation for each panel
+(`definition.ts`). The tangent-frame check showed that no panel is mirrored, so each side is a
+pure rotation of its upright view.
+
+- `drawPanel()` draws a panel **upright**, in its own artboard space. The 2D editor calls it
+  directly.
+- `AtlasRenderer` calls the **same** function for every panel. It places each panel into its UV
+  rectangle with the recorded rotation and uses the result as the `CanvasTexture` of the print
+  material.
+- The PDF calls it again at print resolution.
+
+So the 2D view and the 3D view cannot drift apart: they are two outputs of one function over one
+JSON document. The artboard aspect ratio comes from the UV rectangle, so artwork is not
+distorted on the model.
+
+**Sync path while dragging:** pointer move → `updateElement(…, {transient})` → the store
+changes. `useAtlasTexture` is subscribed to the store **outside React**, so it re-draws the
+canvas at most once per animation frame and sets `texture.needsUpdate`. The R3F scene does not
+re-render. The canvas runs `frameloop="demand"`, so the GPU only works when something changed.
+
+**3D → 2D:** a click on the canopy gives a UV coordinate. `uvToPanel` inverts the placement
+transform and `elementAt` finds the topmost element, which is then selected in the editor. A unit
+test round-trips every panel of every model layout through this mapping.
+
+### 2. Configuration data model
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "id": "cfg_MXQDI8NG1N8",              // assigned by the configuration service
+  "productId": "canopy-tent",
+  "options": { "size": "10x10", "frame": "commercial", "frameColor": "black", "production": "standard" },
+  "addons":  { "full-wall": 1, "half-wall": 0, "weights": 1, "roller-bag": 0 },
+  "quantity": 2,
+  "panels": {
+    "roof-front": {
+      "background": "#1c64f2",
+      "elements": [
+        { "id": "img_x", "type": "image", "assetId": "asset_1", "x": 0.5, "y": 0.6, "width": 0.4, "rotation": 0, "flipX": false },
+        { "id": "txt_y", "type": "text", "text": "ACME", "fontFamily": "Arial", "fontWeight": 700, "italic": false,
+          "fontSize": 0.13, "color": "#ffffff", "strokeColor": "", "strokeWidth": 0.06, "letterSpacing": 0,
+          "x": 0.5, "y": 0.68, "rotation": 0 }
+      ]
+    }
+    // … one entry per panel
+  },
+  "assets": { "asset_1": { "id": "asset_1", "name": "logo.png", "mime": "image/png", "width": 800, "height": 800, "src": "…" } },
+  "updatedAt": "2026-12-16T16:58:08.862Z"
+}
+```
+
+- Positions and sizes are **normalised to the artboard** (0..1). One design renders correctly in
+  the editor, on the 3D texture, in the PDF and at any print DPI. It also survives a size change.
+  Physical inches are derived (`getArtboard`) from `printWidthIn × size.printScale`.
+- `normalizeConfiguration` validates untrusted input (drafts, shared links, API responses)
+  against the product definition. `schemaVersion` leaves room for migrations.
+- Assets are referenced by id. In the mock they are inline data URLs. With a real backend,
+  `fileToAsset` would upload them and `src` would become a CDN URL.
+
+### 3. Reusability: products are data
+
+`ProductDefinition` describes:
+
+- panels (shape, group, side, print width)
+- option groups, with UI hints and **effects**, e.g. frame colour → tint material `Metal_mat`,
+  size → model variant
+- add-ons, palette and fonts
+- one `ModelVariant` per GLB: URL, print material and UV placements
+
+Adding a flag, table cover, T-shirt or backdrop means adding a definition, a GLB and a price
+book. It needs no engine or UI changes: option groups, the panel picker, pricing requests, cart
+mapping and the PDF are all generated from the definition. `?product=<id>` picks the product.
+
+### 4. Pricing: an API contract, not UI logic
+
+- The UI sends a **`QuoteRequest`**: an image-free projection of the configuration (options,
+  add-ons, quantity, per-panel customisation counts). It receives a **`Quote`**: priced lines,
+  totals, `quoteId`, expiry, and a Shopify variant per line.
+- `MockPricingService` implements the same `PricingService` interface as `HttpPricingService`.
+  It adds latency, honours `AbortSignal` and JSON round-trips the payload.
+  The authoritative logic lives in `src/mock-api/` ("server side"):
+  - base price by size × frame variant
+  - option surcharges
+  - per-panel customisation fees by panel group
+  - logo prepress fee
+  - add-ons priced per size
+  - rush fee
+  - volume discount tiers
+- `useQuote` is debounced and cancellable, and it is keyed by the request JSON. Dragging artwork
+  around (which doesn't change the price) never hits the API, and stale responses are dropped.
+- At checkout the price is **re-quoted**, so the cart always carries a fresh, authoritative
+  `quoteId`.
+- To go live, set `VITE_PRICING_API_URL`. The backend implements `POST /quotes` with the same
+  types (`src/core/types.ts`).
+
+### 5. Shopify integration
+
+Shopify can't take arbitrary prices from the AJAX cart, so the design is:
+
+1. **Every chargeable quote line maps to a Shopify variant** (from the price book). The main
+   line is the size × frame variant. Customisation fees, surcharges, add-ons and rush are
+   *fee products*, i.e. variants priced at the fee.
+2. `buildCartPayload` produces the `/cart/add.js` body:
+   - visible line-item properties: size, frame, custom panels…
+   - hidden properties: `_configuration_id`, `_quote_id`, `_quote_total`, `_production_pdf`
+   - fee lines carry `_configuration_id` too, so operations can group them
+3. Cart adapters:
+   - `ShopifyAjaxCartAdapter` when served from the storefront origin (`VITE_SHOPIFY_CART_ROOT`)
+   - `PostMessageCartAdapter` when embedded in an iframe. The host page performs the cart call
+     on its own origin (`public/embed/configurator-host.js`, `shopify/snippets/product-configurator.liquid`)
+   - `MockCartAdapter` for the demo; the modal shows the exact payload
+4. **Order ↔ configuration ↔ PDF:** checkout first saves the configuration
+   (`ConfigurationService.save` → id) and uploads the PDF (`uploadDocument` → URL), then adds to
+   cart with both references. An `orders/create` webhook can fetch them by `_configuration_id` and
+   attach the PDF to the order (metafield / Files API).
+5. For Shopify Plus, `shopify/functions/cart-transform.md` sketches price locking with a Cart
+   Transform Function: a signed `_quote_id` and a single line, with no fee products.
+
+Volume discounts appear on the quote. In Shopify they would be an automatic discount (or part
+of the Cart Transform), so the payload doesn't emit them as lines.
+
+### 6. Production PDF
+
+`generateProductionPdf` (jsPDF, loaded on demand) produces a stable, parseable document:
+
+- **Order sheet:** configuration / quote / order references, a large 3D render plus front,
+  right, back and left renders (captured off-screen from the live scene), selections, and the
+  price breakdown
+- **Artwork:** each panel at print aspect, with print size, background colour and an element
+  spec in **inches** (centre position, size, rotation, font, colours, file name)
+- **Data appendix:** uploaded assets and the configuration JSON (with inline images elided)
+
+PDF metadata (`keywords`) carries `configuration:<id> quote:<id>`, so a stored file can be
+matched back to its order. In production I'd generate the same document server-side (headless
+Chrome or a PDF service) from the saved configuration. The generator only depends on the
+configuration and the renderer.
+
+### 7. Embedding (iframe)
+
+- `/?embed=1&parentOrigin=https://shop.example` gives a compact chrome.
+- **Configurator → host messages:** `ready`, `resize` (auto-height on mobile), `quote` (live
+  price for the host page), `add-to-cart` (answered by `add-to-cart:result`).
+- **Host → configurator messages:** `set-option` (e.g. preselect size from the product page).
+- Messages are namespaced (`source: 'product-configurator'`). When an origin is configured,
+  messages are origin-checked on both sides.
+- The build uses `base: './'`, so it can be served from any path or CDN folder.
+
+### 8. Performance
+
+- **GLB optimisation:** 31 MB → 1.7 MB total (textures resized to 1024 px and converted to WebP,
+  meshopt geometry; `npm run optimize:models`). UVs stay plain 0..1 (no texture transform),
+  which the UV layout relies on.
+- **Bundle:** the initial JS is ≈86 kB gz. three.js / R3F (≈300 kB gz) and jsPDF load lazily, in
+  parallel with the UI. Other sizes' GLBs are preloaded after first render, so switching size
+  is instant.
+- **Rendering:** render-on-demand. Atlas redraws are coalesced to one per frame and happen
+  outside React. Zustand selectors are granular (panel thumbnails subscribe to their own panel
+  only). The atlas drops to 1024² on touch devices.
+- Uploaded images are downscaled to ≤1600 px and decoded once (shared `imageCache`).
+
+---
+
+## Testing
+
+- `npm test`: Vitest unit tests for:
+  - the pricing engine (base, fees, add-ons, rush, volume tiers, invalid combinations)
+  - the Shopify payload mapping
+  - configuration validation
+  - artboard geometry
+  - the UV ↔ artboard round trip for every panel of every model
+- Lint is clean with the React Compiler-aware `eslint-plugin-react-hooks`.
+- I verified the full flow in headless Chrome: upload, drag, 3D click-select, size change, PDF,
+  add to cart, iframe embed round trip, and the mobile layout.
+
+## Deploy
+
+`.github/workflows/deploy.yml` runs lint, tests and the build, then publishes `dist/` to GitHub
+Pages (enable *Pages → Source: GitHub Actions*). The output is static, so Netlify, Vercel, S3 or
+a Shopify app proxy work equally well. For a real store, set the env vars in `.env.example`.
+
+## Assumptions and limitations
+
+- **Options and prices are illustrative.** The reference page rate-limited automated access, so
+  the option set follows its description (size, frame, printed panels, add-ons, production
+  time). Prices and variant IDs live in the mock price book.
+- **Sizes:** models were supplied for 5×5, 6.5×6.5 and 8×8. The 10×10 option (the reference
+  product) reuses the 8×8 mesh scaled ×1.25. A dedicated GLB would be one more `ModelVariant`.
+  The 6.5×6.5 GLB was authored at the 5×5 footprint, so it gets a ×1.3 correction.
+- **Add-ons:** sidewalls and accessories are priced but not modelled in 3D (no meshes were
+  supplied). They would be extra `ModelVariant`s / panels in the definition.
+- **Fonts:** a curated set of system fonts keeps the demo offline. Web fonts would need a
+  `document.fonts.load` step before rendering.
+- **Persistence:** the mock saves configurations and assets to `localStorage` and returns PDF
+  links as `blob:` URLs. Both are behind `ConfigurationService`, ready for a real API.
