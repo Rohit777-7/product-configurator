@@ -1,4 +1,4 @@
-import type { ModelVariant, ProductDefinition, UvPlacement } from '../../core/types';
+import type { FabricFinish, ModelVariant, OptionValueEffect, ProductDefinition, UvPlacement } from '../../core/types';
 
 /**
  * 10x10 Logo Canopy Tent.
@@ -48,6 +48,35 @@ function squareTentLayout(m: SquareTentMeasurements): Record<string, UvPlacement
 }
 
 const base = import.meta.env.BASE_URL;
+
+/**
+ * Textile finishes. Values are physically motivated: woven polyester is a
+ * rough dielectric with a faint sheen; satin has long floats (strong,
+ * directional sheen); canvas is a coarse basket weave; the coated vinyl
+ * carries a clear lacquer layer.
+ */
+const FINISHES: Record<string, FabricFinish> = {
+  polyester: {
+    roughness: 0.9, sheen: 0.28, sheenRoughness: 0.55, clearcoat: 0, clearcoatRoughness: 0.4,
+    envMapIntensity: 0.45, weave: 'plain', weaveScale: 620, weaveStrength: 0.85, rim: 0.12,
+  },
+  satin: {
+    roughness: 0.58, sheen: 0.85, sheenRoughness: 0.3, clearcoat: 0, clearcoatRoughness: 0.4,
+    envMapIntensity: 0.75, weave: 'twill', weaveScale: 720, weaveStrength: 0.7, rim: 0.22,
+  },
+  canvas: {
+    roughness: 0.97, sheen: 0.14, sheenRoughness: 0.7, clearcoat: 0, clearcoatRoughness: 0.4,
+    envMapIntensity: 0.35, weave: 'basket', weaveScale: 400, weaveStrength: 1.35, rim: 0.08,
+  },
+  vinyl: {
+    roughness: 0.42, sheen: 0, sheenRoughness: 0.5, clearcoat: 0.7, clearcoatRoughness: 0.16,
+    envMapIntensity: 0.85, weave: 'smooth', weaveScale: 300, weaveStrength: 0.45, rim: 0.18,
+  },
+};
+
+const finish = (id: keyof typeof FINISHES): OptionValueEffect[] => [
+  { type: 'fabricFinish', material: 'fabric_Mat', finish: FINISHES[id] },
+];
 
 const layout5 = squareTentLayout({
   valance: { back: [0.0337, 0.1211], front: [0.8813, 0.9692], left: [0.0205, 0.1079], right: [0.877, 0.9644] },
@@ -100,6 +129,17 @@ export const canopyTent: ProductDefinition = {
         { id: '6.5x6.5', label: "6.5' × 6.5'", modelVariant: '6.5x6.5', printScale: 0.65 },
         { id: '8x8', label: "8' × 8'", modelVariant: '8x8', printScale: 0.8 },
         { id: '10x10', label: "10' × 10'", modelVariant: '10x10', printScale: 1 },
+      ],
+    },
+    {
+      id: 'fabric',
+      label: 'Fabric finish',
+      display: 'materials',
+      values: [
+        { id: 'polyester', label: 'Matte polyester', description: '300D · soft matte', texture: 'plain', badge: 'Popular', effects: finish('polyester') },
+        { id: 'satin', label: 'Satin sheen', description: '400D · silky sheen', texture: 'twill', effects: finish('satin') },
+        { id: 'canvas', label: 'Heavy canvas', description: '600D · rugged weave', texture: 'basket', effects: finish('canvas') },
+        { id: 'vinyl', label: 'Coated vinyl', description: 'PVC · glossy, waterproof', texture: 'smooth', effects: finish('vinyl') },
       ],
     },
     {
@@ -174,7 +214,7 @@ export const canopyTent: ProductDefinition = {
   ],
   fonts: ['Arial', 'Helvetica', 'Georgia', 'Impact', 'Trebuchet MS', 'Verdana', 'Courier New', 'Times New Roman'],
   defaults: {
-    options: { size: '10x10', frame: 'commercial', frameColor: 'silver', production: 'standard' },
+    options: { size: '10x10', fabric: 'polyester', frame: 'commercial', frameColor: 'silver', production: 'standard' },
     background: '#1c64f2',
   },
 };

@@ -63,6 +63,34 @@ export function tracePanelPath(ctx: CanvasRenderingContext2D, shape: PanelShape,
   }
 }
 
+/**
+ * Print-safe area: artwork inside it stays clear of seams, hems and the
+ * hip lines where neighbouring roof panels meet. Triangles are inset
+ * about their incentre; rectangles get a fixed margin.
+ */
+export function traceSafeArea(ctx: CanvasRenderingContext2D, shape: PanelShape, W: number, H: number) {
+  ctx.beginPath();
+  if (shape === 'triangle') {
+    const side = Math.hypot(W / 2, H);
+    const r = (W * H) / (W + 2 * side); // inradius
+    const cx = W / 2;
+    const cy = H - r;
+    const k = Math.max(0, (r - SAFE_TRIANGLE * H) / r);
+    const pt = (x: number, y: number) => [cx + (x - cx) * k, cy + (y - cy) * k] as const;
+    ctx.moveTo(...pt(0, H));
+    ctx.lineTo(...pt(W, H));
+    ctx.lineTo(...pt(W / 2, 0));
+    ctx.closePath();
+  } else {
+    const m = Math.min(W, H) * SAFE_RECT;
+    ctx.rect(m, m, W - 2 * m, H - 2 * m);
+  }
+}
+
+/** Safe-area insets, as a fraction of panel height / shorter side. */
+export const SAFE_TRIANGLE = 0.07;
+export const SAFE_RECT = 0.12;
+
 function drawText(ctx: CanvasRenderingContext2D, el: TextElement, H: number) {
   const px = Math.max(1, el.fontSize * H);
   ctx.font = fontString(el, px);

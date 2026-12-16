@@ -18,6 +18,8 @@ export interface ProductPriceBook {
   variants: Record<string, Record<string, PricedItem>>;
   /** Option surcharges (per tent). */
   optionSurcharges: Record<string, Record<string, PricedItem>>;
+  /** Display names of surcharge lines. */
+  optionLabels: Record<string, { group: string; values: Record<string, string> }>;
   /** Fee per customised panel, by panel group (per tent). */
   customization: Record<string, PricedItem & { label: string }>;
   /** Extra fee per panel that carries uploaded artwork (colour-matching / prepress). */
@@ -42,6 +44,11 @@ export const priceBooks: Record<string, ProductPriceBook> = {
     },
     optionSurcharges: {
       frameColor: { silver: v(0, 44200001), black: v(39, 44200002), white: v(39, 44200003) },
+      fabric: { polyester: v(0, 44210001), satin: v(59, 44210002), canvas: v(89, 44210003), vinyl: v(119, 44210004) },
+    },
+    optionLabels: {
+      frameColor: { group: 'Frame colour', values: { black: 'Black', white: 'White' } },
+      fabric: { group: 'Fabric', values: { satin: 'Satin sheen', canvas: 'Heavy canvas 600D', vinyl: 'Coated vinyl' } },
     },
     customization: {
       roof: { label: 'Custom roof artwork', ...v(35, 44300001) },

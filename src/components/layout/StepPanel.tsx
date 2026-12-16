@@ -8,6 +8,7 @@ import { DesignTools } from '../sidebar/DesignTools';
 import { OptionGroups } from '../sidebar/OptionGroups';
 import { PanelPicker } from '../sidebar/PanelPicker';
 import { Addons, PriceBreakdown, QuantityField } from '../sidebar/Summary';
+import { useStaggerIn } from '../../hooks/useStaggerIn';
 
 const STEP_ICONS: Record<StepId, typeof Ruler> = {
   build: Ruler,
@@ -83,7 +84,7 @@ function StepContent({ quoteState, checkout }: { quoteState: QuoteState; checkou
   const step = useUi((s) => s.step);
   switch (step) {
     case 'build':
-      return <OptionGroups ids={['size', 'frame', 'frameColor']} />;
+      return <OptionGroups ids={['size', 'fabric', 'frame', 'frameColor']} />;
     case 'design':
       return (
         <>
@@ -120,6 +121,7 @@ export function StepPanel({
   const collapsed = useUi((s) => s.sheetCollapsed) && !wide;
   const setCollapsed = useUi((s) => s.setSheetCollapsed);
   const current = STEPS.find((s) => s.id === step)!;
+  const body = useStaggerIn<HTMLDivElement>(step);
 
   return (
     <aside className={`panel${collapsed ? ' collapsed' : ''}`} aria-label="Configuration">
@@ -136,7 +138,7 @@ export function StepPanel({
       )}
       <StepTabs />
       {!collapsed && (
-        <div className="panel-body" key={step}>
+        <div className="panel-body" key={step} ref={body}>
           {wide && (
             <header className="panel-title">
               <h2>{current.label}</h2>

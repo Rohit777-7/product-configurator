@@ -11,7 +11,7 @@ export type StepId = 'build' | 'design' | 'extras' | 'review';
 export type CameraPreset = 'hero' | 'front' | 'side' | 'back' | 'top';
 
 export const STEPS: Array<{ id: StepId; label: string; short: string }> = [
-  { id: 'build', label: 'Size & frame', short: 'Build' },
+  { id: 'build', label: 'Size, fabric & frame', short: 'Build' },
   { id: 'design', label: 'Design', short: 'Design' },
   { id: 'extras', label: 'Extras', short: 'Extras' },
   { id: 'review', label: 'Review', short: 'Review' },

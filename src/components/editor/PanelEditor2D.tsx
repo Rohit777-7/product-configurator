@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { getArtboard } from '../../core/configuration';
-import { drawPanel, measureElement, tracePanelPath } from '../../core/render/panelRenderer';
+import { drawPanel, measureElement, tracePanelPath, traceSafeArea } from '../../core/render/panelRenderer';
 import { useConfigurator, useConfiguratorStore } from '../../core/store';
 import type { DesignElement } from '../../core/types';
 import { useImageVersion } from '../../hooks/useImageVersion';
@@ -66,6 +66,11 @@ export function PanelEditor2D() {
     ctx.setLineDash([6, 5]);
     ctx.strokeStyle = 'rgba(17,24,39,0.35)';
     ctx.lineWidth = 1;
+    ctx.stroke();
+    // Print-safe area: keep logos inside so they don't run into seams.
+    traceSafeArea(ctx, art.panel.shape, W, H);
+    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
     ctx.stroke();
     ctx.restore();
   }, [design, assets, W, H, art.panel.shape, imageVersion]);

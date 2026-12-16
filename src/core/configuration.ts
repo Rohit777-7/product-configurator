@@ -107,12 +107,12 @@ function starterDesign(panel: PanelDefinition, background: string): PanelDesign 
   if (panel.group === 'roof') {
     return {
       background,
-      elements: [createTextElement({ text: 'YOUR LOGO', y: 0.68, fontSize: 0.13 })],
+      elements: [createTextElement({ text: 'YOUR LOGO', y: 0.7, fontSize: 0.1 })],
     };
   }
   return {
     background,
-    elements: [createTextElement({ text: 'YOURBRAND.COM', fontSize: 0.42, y: 0.52 })],
+    elements: [createTextElement({ text: 'YOURBRAND.COM', fontSize: 0.36, y: 0.52 })],
   };
 }
 
@@ -214,4 +214,32 @@ export function toPortableJson(config: Configuration): Configuration {
 
 export function optionLabel(product: ProductDefinition, groupId: string, valueId: string): string {
   return product.optionGroups.find((g) => g.id === groupId)?.values.find((v) => v.id === valueId)?.label ?? valueId;
+}
+
+/**
+ * True when a design change is a *look* change worth animating in 3D
+ * (background or element colours, elements added / removed / swapped,
+ * a design copied across panels) – as opposed to continuous edits such as
+ * dragging, scaling or typing, which must update instantly.
+ */
+export function isStyleChange(
+  prev: Configuration['panels'],
+  next: Configuration['panels'],
+): boolean {
+  if (prev === next) return false;
+  for (const id of Object.keys(next)) {
+    const a = prev[id];
+    const b = next[id];
+    if (a === b) continue;
+    if (!a || !b || a.background !== b.background || a.elements.length !== b.elements.length) return true;
+    for (let i = 0; i < b.elements.length; i++) {
+      const x = a.elements[i];
+      const y = b.elements[i];
+      if (x === y) continue;
+      if (x.id !== y.id || x.type !== y.type) return true;
+      if (x.type === 'text' && y.type === 'text' && (x.color !== y.color || x.strokeColor !== y.strokeColor)) return true;
+      if (x.type === 'image' && y.type === 'image' && x.assetId !== y.assetId) return true;
+    }
+  }
+  return false;
 }

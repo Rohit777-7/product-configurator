@@ -225,7 +225,7 @@ configuration and the renderer.
 - **No page scroll.** The UI is a `100dvh` grid, and only the options panel scrolls internally.
   The layout is chosen by media query (`src/ui/uiStore.ts`):
   - **Wide** (desktops, tablets and phones in landscape): studio stage beside a 4-step panel
-    (Size & frame → Design → Extras → Review) with the price and CTA pinned to its footer.
+    (Size, fabric & frame → Design → Extras → Review) with the price and CTA pinned to its footer.
   - **Stacked** (phones and tablets in portrait): stage, then a collapsible bottom sheet with
     step tabs, then a fixed price + CTA bar (safe-area aware).
 - **Stage views:** *Split* (3D above the 2D editor, on screens tall enough), *3D*, and *Edit 2D*.
@@ -243,12 +243,49 @@ configuration and the renderer.
 - UI state (step, view, camera presets) lives in a separate store, so it never leaks into the
   configuration, pricing or cart.
 
+### 8b. Fabric shader, motion and preloader (three.js + GSAP)
+
+- **Fabric finishes are product data.** A *Fabric finish* option group (matte polyester, satin,
+  heavy canvas, coated vinyl) carries `fabricFinish` effects: PBR values (roughness, sheen,
+  clearcoat, environment response) plus a weave pattern, scale and depth. The price book adds a
+  surcharge per finish, each backed by its own Shopify variant.
+  The picker shows lit "material balls" tinted with the customer's own canopy colour.
+- **Procedural textile shader** (`src/components/viewer/fabricShader.ts`). The print
+  material is a `MeshPhysicalMaterial` extended through `onBeforeCompile`:
+  - a procedural weave (plain, twill, basket, or a pebbled coating), with per-yarn slub
+    variation
+  - derivative bump-mapping in world units, so relief depth doesn't change with zoom
+  - thread-level shading and roughness
+  - a fresnel rim tinted by the print
+  - the weave fades out before it becomes sub-pixel, so there's no moiré at a distance
+  - clearcoat (vinyl) keeps its own smooth normal, as a real lacquer layer would
+  All finishes share one shader program, so switching never triggers a recompile.
+- **Animated changes (GSAP):**
+  - **Colour sweep:** a look change (background or element colour, artwork added, removed or
+    copied; see `isStyleChange`) washes the new print over the old one from the canopy apex,
+    with a noise-edged light band. The atlas keeps a snapshot of the previous print for this.
+    Dragging, resizing and typing still update instantly.
+  - **Finish change:** the material glides to its new PBR values while the weave relaxes,
+    re-weaves and tightens.
+  - **Other motion:** the price counts to its new value, step content staggers in, and the
+    camera glides in on first load.
+  - All motion respects `prefers-reduced-motion`.
+- **Preloader** (`src/components/Preloader.tsx`):
+  - A line-art tent draws itself.
+  - The 000–100 counter tracks *real* progress: the viewer chunk, then the GLB and texture
+    loading manager, then the first model on screen. This comes through a tiny store, so the
+    main bundle doesn't need drei.
+  - When loading finishes, the tent "prints" blue, the curtain lifts and the UI staggers in.
+- **Print-safe area.** The 2D editor draws a dotted safe zone (inset about the triangle's
+  incentre for roof panels). The starter artwork sits inside it, so roof logos keep clear of the
+  hip seams where neighbouring panels meet.
+
 ### 9. Performance
 
 - **GLB optimisation:** 31 MB → 1.7 MB total (textures resized to 1024 px and converted to WebP,
   meshopt geometry; `npm run optimize:models`). UVs stay plain 0..1 (no texture transform),
   which the UV layout relies on.
-- **Bundle:** the initial JS is ≈86 kB gz. three.js / R3F (≈300 kB gz) and jsPDF load lazily, in
+- **Bundle:** the initial JS is ≈123 kB gz (including GSAP for the preloader). three.js / R3F (≈300 kB gz) and jsPDF load lazily, in
   parallel with the UI. Other sizes' GLBs are preloaded after first render, so switching size
   is instant.
 - **Rendering:** render-on-demand. Atlas redraws are coalesced to one per frame and happen

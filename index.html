@@ -9,7 +9,8 @@
     <title>Logo Canopy Tent · Configurator</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Dark first frame until the GSAP preloader mounts (avoids a light flash). -->
+    <div id="root"><div style="position: fixed; inset: 0; background: #0d0e10"></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

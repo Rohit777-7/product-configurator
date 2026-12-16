@@ -3,6 +3,7 @@ import { normalizeConfiguration } from './core/configuration';
 import { ConfiguratorContext, createConfiguratorStore } from './core/store';
 import { getProduct } from './products/registry';
 import { Configurator } from './components/Configurator';
+import { Preloader } from './components/Preloader';
 import { draftKey } from './core/format';
 
 function loadDraft(productId: string): unknown {
@@ -29,6 +30,7 @@ export default function App() {
   return (
     <ConfiguratorContext.Provider value={store}>
       <Configurator />
+      <Preloader />
     </ConfiguratorContext.Provider>
   );
 }

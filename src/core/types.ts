@@ -57,8 +57,8 @@ export interface ModelVariant {
   uv: Record<string, UvPlacement>;
 }
 
-export interface OptionValueEffect {
-  /** Tint a named material of the model (e.g. frame colour). */
+/** Tint a named material of the model (e.g. frame colour). */
+export interface MaterialColorEffect {
   type: 'materialColor';
   material: string;
   color: string;
@@ -66,12 +66,45 @@ export interface OptionValueEffect {
   roughness?: number;
 }
 
+/** Procedural surface pattern rendered by the fabric shader. */
+export type WeavePattern = 'plain' | 'twill' | 'basket' | 'smooth';
+
+/** Physical look of a printed textile (drives the fabric shader + PBR params). */
+export interface FabricFinish {
+  roughness: number;
+  sheen: number;
+  sheenRoughness: number;
+  clearcoat: number;
+  clearcoatRoughness: number;
+  envMapIntensity: number;
+  weave: WeavePattern;
+  /** Weave cells across the full texture atlas. */
+  weaveScale: number;
+  /** Depth of the weave relief (0–1.5). */
+  weaveStrength: number;
+  /** Fresnel rim highlight strength. */
+  rim: number;
+}
+
+/** Switch the finish of the printed material. */
+export interface FabricFinishEffect {
+  type: 'fabricFinish';
+  material: string;
+  finish: FabricFinish;
+}
+
+export type OptionValueEffect = MaterialColorEffect | FabricFinishEffect;
+
 export interface OptionValue {
   id: string;
   label: string;
   description?: string;
   /** Swatch colour for colour-type options. */
   swatch?: string;
+  /** Texture preview for material-type options. */
+  texture?: WeavePattern;
+  /** Short badge shown on the option (e.g. "Bestseller"). */
+  badge?: string;
   effects?: OptionValueEffect[];
   /** Variant of the model to load when this value is selected. */
   modelVariant?: string;
@@ -82,7 +115,7 @@ export interface OptionValue {
 export interface OptionGroup {
   id: string;
   label: string;
-  display: 'cards' | 'swatches' | 'pills';
+  display: 'cards' | 'swatches' | 'pills' | 'materials';
   values: OptionValue[];
 }
 

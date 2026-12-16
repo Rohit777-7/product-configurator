@@ -1,10 +1,13 @@
 import { CameraControls, ContactShadows, Environment, Lightformer, useGLTF, useProgress } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
+import gsap from 'gsap';
 import { Suspense, useCallback, useEffect, useRef } from 'react';
 import { Color, PerspectiveCamera, Vector2, Vector3, type Sphere } from 'three';
-import { useConfigurator } from '../../core/store';
+import { useConfigurator, useConfiguratorStore } from '../../core/store';
 import type { PanelDefinition } from '../../core/types';
+import { useLoadProgress } from '../../ui/loadProgress';
 import { useUi, type CameraPreset } from '../../ui/uiStore';
+import { prefersReducedMotion } from './fabricShader';
 import { ProductModel } from './ProductModel';
 import { VIEW_ANGLES, viewerBridge, type ViewName } from './viewerBridge';
 
@@ -114,7 +117,13 @@ function CaptureBridge({ controls }: { controls: ControlsRef }) {
 /** DOM overlay (outside the WebGL canvas) driven by the loader manager. */
 function LoadingOverlay() {
   const { active, progress } = useProgress();
-  if (!active) return null;
+  const revealed = useLoadProgress((s) => s.revealed);
+  // Feed the first-load preloader (it lives in the main bundle, without drei).
+  useEffect(() => {
+    if (active) useLoadProgress.getState().setAssets(progress);
+  }, [active, progress]);
+  useEffect(() => useLoadProgress.getState().markViewerMounted(), []);
+  if (!active || !revealed) return null;
   return (
     <div className="viewer-loader" role="status">
       <span className="spinner" />
@@ -123,10 +132,16 @@ function LoadingOverlay() {
   );
 }
 
+/** Hero framing the intro glide ends on. */
+const INTRO_FROM = { azimuth: PRESETS.hero.azimuth - 1.25, polar: 0.62, dolly: 1.9 };
+
 export function Viewer3D() {
   const controls = useRef<CameraControls | null>(null);
   const sphereRef = useRef<Sphere | null>(null);
   const product = useConfigurator((s) => s.product);
+  const store = useConfiguratorStore();
+  /** 'pending' until the preloader lifts, then 'playing', then 'done'. */
+  const intro = useRef<'pending' | 'playing' | 'done'>(prefersReducedMotion() ? 'done' : 'pending');
 
   // Warm the cache for the other sizes once the first model is on screen.
   useEffect(() => {
@@ -147,14 +162,75 @@ export function Viewer3D() {
     const distance = (sphere.radius * 0.82) / Math.sin(Math.min(vFov, hFov) / 2);
     c.minDistance = sphere.radius * 1.2;
     c.maxDistance = Math.max(distance * 2, sphere.radius * 6);
+    if (intro.current === 'playing') return;
+    // Model arrived after the reveal (slow network): just frame it.
+    if (intro.current === 'pending' && useLoadProgress.getState().revealed) intro.current = 'done';
+    if (intro.current === 'pending') {
+      // Park the camera high and to the side; the reveal glides it in.
+      c.maxDistance = Math.max(c.maxDistance, distance * INTRO_FROM.dolly);
+      c.setTarget(0, sphere.center.y * 0.82, 0, false);
+      c.rotateTo(INTRO_FROM.azimuth, INTRO_FROM.polar, false);
+      c.dollyTo(distance * INTRO_FROM.dolly, false);
+      return;
+    }
     c.setTarget(0, sphere.center.y * 0.82, 0, true);
     c.dollyTo(distance, true);
   }, []);
+
+  // Cinematic camera glide as the preloader curtain lifts.
+  useEffect(() => {
+    let tween: gsap.core.Tween | null = null;
+    const play = () => {
+      const c = controls.current;
+      if (intro.current !== 'pending' || !c || !sphereRef.current) return;
+      intro.current = 'playing';
+      const from = { azimuth: c.azimuthAngle, polar: c.polarAngle, distance: c.distance };
+      // Any camera request (preset button, panel focus) takes over from the intro.
+      const startPreset = useUi.getState().camera.nonce;
+      const startFocus = store.getState().focusNonce;
+      const invalidate = () => c.update(0);
+      const end = () => {
+        intro.current = 'done';
+        c.removeEventListener('controlstart', end);
+        tween?.kill();
+        refit();
+      };
+      c.addEventListener('controlstart', end); // the user grabbed the camera: hand over
+      const cam = c.camera as PerspectiveCamera;
+      const vFov = (cam.fov * Math.PI) / 180;
+      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * cam.aspect);
+      const target = (sphereRef.current.radius * 0.82) / Math.sin(Math.min(vFov, hFov) / 2);
+      tween = gsap.to(from, {
+        azimuth: PRESETS.hero.azimuth,
+        polar: PRESETS.hero.polar,
+        distance: target,
+        duration: 2.4,
+        ease: 'power3.inOut',
+        onUpdate: () => {
+          if (useUi.getState().camera.nonce !== startPreset || store.getState().focusNonce !== startFocus) return end();
+          c.rotateTo(from.azimuth, from.polar, false);
+          c.dollyTo(from.distance, false);
+          invalidate();
+        },
+        onComplete: end,
+      });
+    };
+    if (useLoadProgress.getState().revealed) play();
+    const unsub = useLoadProgress.subscribe((s, prev) => {
+      if (s.revealed && !prev.revealed) play();
+    });
+    return () => {
+      unsub();
+      tween?.kill();
+    };
+  }, [refit, store]);
+
 
   const frameModel = useCallback(
     (sphere: Sphere) => {
       sphereRef.current = sphere;
       refit();
+      useLoadProgress.getState().markReady();
     },
     [refit],
   );

@@ -1,10 +1,11 @@
 import { useGLTF } from '@react-three/drei';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Box3, Color, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Sphere, type Object3D } from 'three';
 import { getArtboard, getModelVariant } from '../../core/configuration';
 import { elementAt, uvToPanel } from '../../core/hitTest';
 import { useConfigurator, useConfiguratorStore } from '../../core/store';
+import { FabricSurface, type TransitionUniforms } from './fabricShader';
 import { useAtlasTexture } from './useAtlasTexture';
 
 interface Props {
@@ -17,16 +18,19 @@ interface PreparedModel {
   materials: Map<string, MeshStandardMaterial[]>;
   /** The artist's original fabric colour texture (used as a shading layer). */
   bakedFabric: CanvasImageSource | null;
+  /** Procedural textile shader shared by every print-material instance. */
+  fabric: FabricSurface;
 }
 
 /**
  * Clone the cached GLB scene and its materials so they can be customised.
- * The print material becomes a MeshPhysicalMaterial with a soft sheen –
- * polyester canopy fabric catches light at grazing angles.
+ * The print material becomes a MeshPhysicalMaterial (sheen + clearcoat)
+ * extended with the procedural fabric shader.
  */
-function prepareModel(scene: Object3D, printMaterial: string): PreparedModel {
+function prepareModel(scene: Object3D, printMaterial: string, transition: TransitionUniforms): PreparedModel {
   const root = scene.clone(true);
   const materials = new Map<string, MeshStandardMaterial[]>();
+  const fabric = new FabricSurface(transition);
   let bakedFabric: CanvasImageSource | null = null;
 
   root.traverse((o) => {
@@ -40,7 +44,7 @@ function prepareModel(scene: Object3D, printMaterial: string): PreparedModel {
       let c: MeshStandardMaterial;
       if (m.name === printMaterial) {
         bakedFabric ??= (m.map?.image as CanvasImageSource | undefined) ?? null;
-        c = new MeshPhysicalMaterial({
+        const physical = new MeshPhysicalMaterial({
           name: m.name,
           side: m.side,
           normalMap: m.normalMap,
@@ -51,8 +55,11 @@ function prepareModel(scene: Object3D, printMaterial: string): PreparedModel {
           sheen: 0.22,
           sheenRoughness: 0.55,
           sheenColor: new Color('#ffffff'),
+          clearcoat: 1e-3,
           envMapIntensity: 0.45,
         });
+        fabric.attach(physical);
+        c = physical;
       } else {
         c = m.clone();
       }
@@ -63,7 +70,7 @@ function prepareModel(scene: Object3D, printMaterial: string): PreparedModel {
     });
     mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
   });
-  return { root, materials, bakedFabric };
+  return { root, materials, bakedFabric, fabric };
 }
 
 export function ProductModel({ onBounds }: Props) {
@@ -75,10 +82,11 @@ export function ProductModel({ onBounds }: Props) {
   const atlas = useAtlasTexture();
   const invalidate = useThree((s) => s.invalidate);
 
-  const { root, materials, bakedFabric } = useMemo(
-    () => prepareModel(scene, variant.printMaterial),
-    [scene, variant.printMaterial],
+  const { root, materials, bakedFabric, fabric } = useMemo(
+    () => prepareModel(scene, variant.printMaterial, atlas.transition),
+    [scene, variant.printMaterial, atlas],
   );
+  useEffect(() => () => fabric.dispose(), [fabric]);
 
   // Bind the generated print texture and the baked fabric shading.
   useEffect(() => {
@@ -102,12 +110,18 @@ export function ProductModel({ onBounds }: Props) {
     invalidate();
   }, [materials, underside, variant.innerMaterial, invalidate]);
 
-  // Option effects (e.g. frame colour → metal material tint).
+  // Option effects (frame colour → metal tint, fabric → textile finish).
+  const lastFinish = useRef<FabricSurface | null>(null);
   useEffect(() => {
     for (const group of product.optionGroups) {
       const value = group.values.find((v) => v.id === options[group.id]);
       for (const fx of value?.effects ?? []) {
-        if (fx.type !== 'materialColor') continue;
+        if (fx.type === 'fabricFinish') {
+          // Animate only finish *changes*, not the first application to a freshly loaded model.
+          fabric.setFinish(fx.finish, invalidate, lastFinish.current === fabric);
+          lastFinish.current = fabric;
+          continue;
+        }
         for (const m of materials.get(fx.material) ?? []) {
           m.color = new Color(fx.color);
           if (fx.metalness !== undefined) m.metalness = fx.metalness;
@@ -116,15 +130,16 @@ export function ProductModel({ onBounds }: Props) {
       }
     }
     invalidate();
-  }, [materials, options, product, invalidate]);
+  }, [materials, fabric, options, product, invalidate]);
 
   // Frame the camera whenever the model variant changes.
   const scale = variant.scale ?? 1;
   useEffect(() => {
     root.scale.setScalar(scale);
     const box = new Box3().setFromObject(root);
+    fabric.setBounds(box);
     onBounds(box.getBoundingSphere(new Sphere()));
-  }, [root, scale, onBounds]);
+  }, [root, fabric, scale, onBounds]);
 
   // Click on the canopy → select the panel (and element) under the pointer.
   const onClick = (e: ThreeEvent<MouseEvent>) => {

@@ -5,6 +5,7 @@ import { buildCartPayload } from '../../services/cart';
 import {
   createDefaultConfiguration,
   getArtboard,
+  isStyleChange,
   normalizeConfiguration,
   placementAspect,
   toQuoteRequest,
@@ -53,6 +54,16 @@ describe('pricing engine (mock API)', () => {
     expect(q.discount).toBeCloseTo(849 * 5 * 0.1);
     expect(q.total).toBeCloseTo(849 * 5 * 0.9);
     expect(q.unitPrice).toBeCloseTo(849 * 0.9);
+  });
+
+  it('charges fabric finishes as option surcharges with readable labels', () => {
+    const c = blankConfig();
+    c.options = { ...c.options, fabric: 'canvas' };
+    const q = calculateQuote(toQuoteRequest(product, c));
+    const line = q.lines.find((l) => l.code === 'option:fabric:canvas');
+    expect(line?.unitPrice).toBe(89);
+    expect(line?.label).toBe('Fabric: Heavy canvas 600D');
+    expect(q.total).toBe(849 + 89);
   });
 
   it('rejects unknown combinations', () => {
@@ -145,5 +156,23 @@ describe('UV ↔ artboard mapping', () => {
       const dist = (q: { u: number; v: number }) => Math.hypot(q.u - 0.5, q.v - 0.5);
       expect(dist(apex)).toBeLessThan(dist(base));
     }
+  });
+});
+
+describe('3D transition trigger', () => {
+  const text = { id: 't', type: 'text', text: 'Hi', fontFamily: 'Arial', fontWeight: 700, italic: false, fontSize: 0.3, color: '#000', strokeColor: '', strokeWidth: 0, letterSpacing: 0, x: 0.5, y: 0.5, rotation: 0 } as const;
+
+  it('animates look changes but not continuous edits', () => {
+    const a = blankConfig().panels;
+    a['roof-front'] = { background: '#ffffff', elements: [{ ...text }] };
+    const moved = { ...a, 'roof-front': { ...a['roof-front'], elements: [{ ...text, x: 0.7, text: 'Hello' }] } };
+    const recoloured = { ...a, 'roof-front': { ...a['roof-front'], elements: [{ ...text, color: '#f00' }] } };
+    const background = { ...a, 'valance-back': { background: '#123456', elements: [] } };
+    const removed = { ...a, 'roof-front': { ...a['roof-front'], elements: [] } };
+    expect(isStyleChange(a, a)).toBe(false);
+    expect(isStyleChange(a, moved)).toBe(false);
+    expect(isStyleChange(a, recoloured)).toBe(true);
+    expect(isStyleChange(a, background)).toBe(true);
+    expect(isStyleChange(a, removed)).toBe(true);
   });
 });

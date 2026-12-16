@@ -30,7 +30,7 @@ export function calculateQuote(req: QuoteRequest): Quote {
   for (const [groupId, values] of Object.entries(book.optionSurcharges)) {
     const item = values[req.options[groupId]];
     if (item && item.price > 0) {
-      add({ code: `option:${groupId}:${req.options[groupId]}`, label: `${groupId === 'frameColor' ? 'Frame colour' : groupId}: ${req.options[groupId]}`, kind: 'option', unitPrice: item.price, quantity: qty, shopifyVariantId: item.shopifyVariantId });
+      add({ code: `option:${groupId}:${req.options[groupId]}`, label: `${book.optionLabels[groupId]?.group ?? groupId}: ${book.optionLabels[groupId]?.values[req.options[groupId]] ?? req.options[groupId]}`, kind: 'option', unitPrice: item.price, quantity: qty, shopifyVariantId: item.shopifyVariantId });
     }
   }
 
